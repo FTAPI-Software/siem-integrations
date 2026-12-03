@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#MISE description="Preview (what-if) or deploy the Sentinel template to a resource group"
+#MISE depends=["sentinel:build"]
+#USAGE flag "--apply" help="Deploy for real; without it only what-if runs"
+#USAGE arg "<resource_group>" help="Resource group that holds the workspace"
+#USAGE arg "<parameters_file>" help="ARM parameters file without the apiKey, e.g. sentinel/parameters/<name>.local.json"
+set -euo pipefail
+
+command -v az >/dev/null 2>&1 || { gum log --level error "Azure CLI (az) not found"; exit 1; }
+
+rg="${usage_resource_group:?}"
+params="${usage_parameters_file:?}"
+
+# The API key never goes on the command line: it is written to a private temp parameters file.
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+chmod 600 "$tmp"
+
+if [ "${usage_apply:-false}" = "true" ]; then
+  if [ -z "${FTAPI_SIEM_API_KEY:-}" ]; then
+    gum log --level error "Set FTAPI_SIEM_API_KEY (the SIEM feed token) before deploying"
+    exit 1
+  fi
+  key="$FTAPI_SIEM_API_KEY"
+else
+  # what-if never shows secure values, so a placeholder is enough.
+  key="what-if-placeholder"
+fi
+KEY="$key" jq -n '{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",contentVersion:"1.0.0.0",parameters:{apiKey:{value:env.KEY}}}' >"$tmp"
+
+args=(--resource-group "$rg" --template-file sentinel/azuredeploy.json --parameters "@$params" --parameters "@$tmp")
+
+if [ "${usage_apply:-false}" = "true" ]; then
+  az deployment group what-if "${args[@]}"
+  gum confirm "Deploy to resource group $rg?" || exit 1
+  az deployment group create --name "ftapi-sentinel-$(date +%Y%m%d%H%M%S)" "${args[@]}" --output table
+else
+  az deployment group what-if "${args[@]}"
+fi

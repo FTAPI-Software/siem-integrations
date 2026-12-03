@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "isWizard": false,
+      "basics": {
+        "description": "**FTAPI SecuTransfer audit events for Microsoft Sentinel**\n\nCreates the `FTAPIAudit_CL` table, a data collection endpoint and rule, a connector that polls your SecuTransfer SIEM feed every 5 minutes, the `FTAPIAudit` function, a watchlist with your internal email domains, and analytics rule and workbook templates. No rule is enabled until you create it from its template.",
+        "location": {
+          "visible": false
+        },
+        "resourceGroup": {
+          "allowExisting": true
+        }
+      }
+    },
+    "basics": [
+      {
+        "name": "workspaceList",
+        "type": "Microsoft.Solutions.ArmApiControl",
+        "request": {
+          "method": "GET",
+          "path": "[concat(subscription().id, '/resourceGroups/', resourceGroup().name, '/providers/Microsoft.OperationalInsights/workspaces?api-version=2022-10-01')]"
+        }
+      },
+      {
+        "name": "workspace",
+        "type": "Microsoft.Common.DropDown",
+        "label": "Microsoft Sentinel workspace",
+        "toolTip": "The Log Analytics workspace with Microsoft Sentinel enabled. The connector's resources are created in its region.",
+        "filter": true,
+        "constraints": {
+          "required": true,
+          "allowedValues": "[map(basics('workspaceList').value, (ws) => parse(concat('{\"label\":\"', ws.name, '\",\"value\":{\"name\":\"', ws.name, '\",\"location\":\"', ws.location, '\"}}')))]"
+        }
+      },
+      {
+        "name": "secuTransferUrl",
+        "type": "Microsoft.Common.TextBox",
+        "label": "SecuTransfer URL",
+        "placeholder": "https://example.secutransfer.de",
+        "toolTip": "The address you open SecuTransfer with: https and the host name only, no path and no trailing slash.",
+        "constraints": {
+          "required": true,
+          "regex": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+          "validationMessage": "Enter https:// followed by the host name only, e.g. https://example.secutransfer.de"
+        }
+      },
+      {
+        "name": "internalDomains",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Internal email domains",
+        "placeholder": "example.com, example.de",
+        "toolTip": "Your organisation's email domains, comma-separated. SecuTransfer downloads by any other domain count as external. Stored in the Sentinel watchlist FtapiInternalDomains, where you can add or remove domains later.",
+        "constraints": {
+          "required": false,
+          "regex": "^$|^ *[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+ *(, *[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+ *)*$",
+          "validationMessage": "Enter domains separated by commas, e.g. example.com, example.de"
+        }
+      },
+      {
+        "name": "tokenInfo",
+        "type": "Microsoft.Common.InfoBox",
+        "options": {
+          "style": "Info",
+          "text": "The SIEM feed token is generated in the SecuTransfer administration (SIEM / log settings) by the system administrator. It is shown only once. Azure stores it in the connector and does not show it again; to change it later, deploy this template again with the new token."
+        }
+      },
+      {
+        "name": "apiKey",
+        "type": "Microsoft.Common.PasswordBox",
+        "label": {
+          "password": "SIEM feed token",
+          "confirmPassword": "Confirm token"
+        },
+        "toolTip": "Sent as 'Authorization: Bearer <token>' on every poll.",
+        "constraints": {
+          "required": true
+        },
+        "options": {
+          "hideConfirmation": true
+        }
+      }
+    ],
+    "steps": [],
+    "outputs": {
+      "workspaceName": "[basics('workspace').name]",
+      "location": "[basics('workspace').location]",
+      "secuTransferUrl": "[basics('secuTransferUrl')]",
+      "apiKey": "[basics('apiKey')]",
+      "internalDomains": "[basics('internalDomains')]"
+    }
+  }
+}

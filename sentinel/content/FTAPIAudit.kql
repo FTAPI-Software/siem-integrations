@@ -1,0 +1,54 @@
+// One row per audit event. The poller delivers at least once, so copies are expected.
+// The first-ingested copy wins: Log Analytics overwrites TimeGenerated with the ingestion time
+// when it is more than 2 days old, so a later replay carries a wrong TimeGenerated.
+FTAPIAudit_CL
+| where isnotempty(EventId)
+| extend IngestedAt = ingestion_time()
+| summarize arg_min(IngestedAt, *) by EventId
+| extend OccurredAt = coalesce(OccurredAt, TimeGenerated)
+| extend TimeGenerated = OccurredAt
+| extend TargetUser = tostring(Details.LOGIN_EMAIL)
+| extend User = iff(EventType == "AUTHENTICATION.USER_LOGIN_FAILED" or ActorLabel =~ "unauthenticated",
+                    coalesce(TargetUser, ActorLabel),
+                    ActorLabel)
+| where EventType != "AUDIT.EVENTS_VIEWED"
+// Severity is ours, not the feed's: High needs a look, Medium is worth watching in volume.
+// Types not listed (logins, deliveries, downloads, scans with a clean result) are Informational.
+| lookup kind=leftouter (datatable(EventType: string, Severity: string, Category: string) [
+    "ACCOUNT.ACCOUNT_LOCKED", "High", "Account protection",
+    "ACCOUNT.PASSWORD_RESET_LIMIT_REACHED", "High", "Account protection",
+    "ACCOUNT.TFA_RESET", "High", "Account protection",
+    "AUTHORIZATION.IMPERSONATION_STARTED", "High", "Privileged access",
+    "AUTHORIZATION.IMPERSONATION_DENIED", "High", "Privileged access",
+    "AUDIT.SIEM_ACCESS_DENIED", "High", "Privileged access",
+    "PROVISIONING.CLIENT_CREDENTIALS_CREATED", "High", "API credentials",
+    "PROVISIONING.CLIENT_CREDENTIALS_RENEWED", "High", "API credentials",
+    "PROVISIONING.CLIENT_CREDENTIALS_REMOVED", "High", "API credentials",
+    "ADMINISTRATION.TLS_CERTIFICATE_ADDED", "High", "Platform trust",
+    "ADMINISTRATION.TLS_CERTIFICATE_REPLACED", "High", "Platform trust",
+    "ADMINISTRATION.TLS_CERTIFICATE_DELETED", "High", "Platform trust",
+    "ADMINISTRATION.LICENSE_UPDATE_DENIED", "High", "Platform trust",
+    "AUTHENTICATION.USER_LOGIN_FAILED", "Medium", "Authentication",
+    "AUTHENTICATION.TFA_FAILED", "Medium", "Authentication",
+    "AUTHORIZATION.ACCESS_DENIED", "Medium", "Access denied",
+    "SECUMAILS.DELIVERY_ACCESS_DENIED", "Medium", "Access denied",
+    "ACCOUNT.ACCOUNT_CREATED", "Medium", "Account changes",
+    "ACCOUNT.ACCOUNT_CHANGED", "Medium", "Account changes",
+    "ACCOUNT.ACCOUNT_DELETED", "Medium", "Account changes",
+    "ACCOUNT.ACCOUNT_UNLOCKED", "Medium", "Account changes",
+    "ACCOUNT.EMAIL_CHANGE_REQUESTED", "Medium", "Account changes",
+    "ACCOUNT.PASSWORD_RESET_REQUESTED", "Medium", "Account changes",
+    "ADMINISTRATION.CONFIG_CHANGED", "Medium", "Configuration",
+    "ADMINISTRATION.GROUP_CONFIG_CHANGED", "Medium", "Configuration",
+    "ADMINISTRATION.GROUP_CREATED", "Medium", "Configuration",
+    "ADMINISTRATION.GROUP_DELETED", "Medium", "Configuration",
+    "ADMINISTRATION.GROUP_CHANGED", "Medium", "Configuration",
+    "ADMINISTRATION.LICENSE_UPDATED", "Medium", "Configuration",
+    "SECUMAILS.DELIVERY_PASSWORD_RESET", "Medium", "Data movement",
+    "SECUMAILS.DELIVERY_WITHDRAWN", "Medium", "Data movement",
+    "REPORTING.REPORT_GENERATED", "Medium", "Data movement"
+  ]) on EventType
+| extend MalwareFound = EventDomain == "MALWARE_SCAN" and tostring(Details.RESULT) == "VIRUS_FOUND"
+| extend Severity = case(MalwareFound, "High", isempty(Severity), "Informational", Severity)
+| extend Category = case(MalwareFound, "Malware", isempty(Category), EventDomain, Category)
+| project-away MalwareFound

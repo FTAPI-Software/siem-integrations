@@ -1,0 +1,45 @@
+id: 8bf0a025-4682-4210-9c75-ad9b18af073a
+name: FTAPI SecuTransfer - Many failed logins from one IP address
+description: |
+  One source IP failed to log in to SecuTransfer at least 10 times within an hour, across one or
+  more accounts: brute force or password spraying. Logins that only still need the second factor
+  (TFA_REQUIRED) do not count.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+relevantTechniques:
+  - T1110
+query: |
+  let threshold = 10;
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType in ("AUTHENTICATION.USER_LOGIN_FAILED", "AUTHENTICATION.TFA_FAILED")
+  | extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))
+  | where Reason !in ("TFA_REQUIRED", "LICENSE_INVALID")
+  | where isnotempty(ActorIpAddress)
+  | summarize Failures = count(), Accounts = dcount(tolower(User)), TargetAccounts = make_set(tolower(User), 20),
+      Reasons = make_set(Reason, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ActorIpAddress
+  | where Failures >= threshold
+entityMappings:
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+customDetails:
+  Failures: Failures
+  Accounts: Accounts
+alertDetailsOverride:
+  alertDisplayNameFormat: "{{Failures}} failed SecuTransfer logins from {{ActorIpAddress}}"
+  alertDescriptionFormat: "{{ActorIpAddress}} failed {{Failures}} logins against {{Accounts}} account(s) within an hour."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

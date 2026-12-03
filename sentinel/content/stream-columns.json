@@ -1,0 +1,34 @@
+[
+  {
+    "name": "id",
+    "type": "string"
+  },
+  {
+    "name": "sequence",
+    "type": "long"
+  },
+  {
+    "name": "type",
+    "type": "dynamic"
+  },
+  {
+    "name": "occurredAt",
+    "type": "datetime"
+  },
+  {
+    "name": "actor",
+    "type": "dynamic"
+  },
+  {
+    "name": "details",
+    "type": "dynamic"
+  },
+  {
+    "name": "source",
+    "type": "string"
+  },
+  {
+    "name": "recordedAt",
+    "type": "datetime"
+  }
+]

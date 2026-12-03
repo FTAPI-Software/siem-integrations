@@ -1,0 +1,49 @@
+id: 6a5afe6b-d9fc-43c0-b508-c2495dffb57d
+name: FTAPI SecuTransfer - Administrator impersonated a user
+description: |
+  An administrator started, or was refused, an impersonation session: acting as another user with
+  that user's access. Every start should match a support request; a denial means someone tried
+  without the right.
+severity: High
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - PrivilegeEscalation
+  - DefenseEvasion
+relevantTechniques:
+  - T1134
+query: |
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType in ("AUTHORIZATION.IMPERSONATION_STARTED", "AUTHORIZATION.IMPERSONATION_DENIED")
+  | extend Admin = tolower(User), Target = tolower(tostring(Details.AFFECTED_ACCOUNT)),
+      Reason = coalesce(tostring(Details.IMPERSONATION_REASON), tostring(Details.DENIAL_REASON))
+  | extend AccountName = tostring(split(Admin, "@")[0]), AccountUPNSuffix = tostring(split(Admin, "@")[1])
+  | project TimeGenerated, Event = EventName, Admin, Target, Reason, AccountName, AccountUPNSuffix, ActorIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+customDetails:
+  Target: Target
+  Reason: Reason
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer {{Event}}: {{Admin}} as {{Target}}"
+  alertDescriptionFormat: "{{Admin}} {{Event}} for {{Target}}. Reason given: {{Reason}}."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

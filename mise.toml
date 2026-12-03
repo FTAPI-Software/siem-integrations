@@ -1,0 +1,40 @@
+# Azure CLI (`az`) is not pinned here: it is a large Python install that developers
+# already have. Only the deploy/what-if tasks need it, and they check for it.
+[tools]
+"github:Azure/bicep" = { version = "0.49.2", bin = "bicep" }
+jq = "1.8.2"
+actionlint = "1.7.12"
+gitleaks = "8.30.1"
+# actionlint runs shellcheck on workflow scripts when it finds one.
+shellcheck = "0.11.0"
+
+[tasks."sentinel:build"]
+description = "Compile sentinel/main.bicep into sentinel/azuredeploy.json"
+run = "bicep build sentinel/main.bicep --outfile sentinel/azuredeploy.json"
+
+[tasks."sentinel:check"]
+description = "Lint the Bicep and fail when sentinel/azuredeploy.json does not match sentinel/main.bicep"
+run = [
+  "bicep lint sentinel/main.bicep",
+  "bicep build sentinel/main.bicep --stdout | diff -q - sentinel/azuredeploy.json || { echo 'azuredeploy.json is stale: run mise run sentinel:build'; exit 1; }",
+]
+
+[tasks."lint:json"]
+description = "Every JSON file parses"
+run = "git ls-files -z '*.json' | xargs -0 -n1 jq empty"
+
+[tasks."lint:shell"]
+description = "shellcheck the file tasks"
+run = "shellcheck mise-tasks/sentinel/*"
+
+[tasks."lint:actions"]
+description = "Lint GitHub Actions workflows"
+run = "actionlint"
+
+[tasks."scan:secrets"]
+description = "Scan the working tree and history for secrets"
+run = "gitleaks git --no-banner --redact ."
+
+[tasks.verify]
+description = "Everything CI checks; run before committing"
+depends = ["sentinel:check", "sentinel:check-ui", "lint:json", "lint:shell", "lint:actions", "scan:secrets"]

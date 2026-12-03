@@ -1,0 +1,48 @@
+id: 2503a951-a971-4bf4-aced-bed171700a55
+name: FTAPI SecuTransfer - TLS certificate changed or licence update rejected
+description: |
+  A TLS certificate of the SecuTransfer server was added, replaced or deleted, or a licence update
+  was rejected for a wrong password or licence. Certificate changes should match planned renewals.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - DefenseEvasion
+relevantTechniques:
+  - T1553
+query: |
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType in ("ADMINISTRATION.TLS_CERTIFICATE_ADDED", "ADMINISTRATION.TLS_CERTIFICATE_REPLACED",
+      "ADMINISTRATION.TLS_CERTIFICATE_DELETED", "ADMINISTRATION.LICENSE_UPDATE_DENIED")
+  | extend Actor = tolower(User),
+      Subject = coalesce(tostring(Details.CERTIFICATE_ALIAS), tostring(Details.LICENSE_DENIAL_REASON)),
+      Fingerprint = tostring(Details.CERTIFICATE_SHA256_FINGERPRINT), ValidUntil = tostring(Details.CERTIFICATE_VALID_UNTIL)
+  | extend AccountName = tostring(split(Actor, "@")[0]), AccountUPNSuffix = tostring(split(Actor, "@")[1])
+  | project TimeGenerated, Event = EventName, Subject, Fingerprint, ValidUntil, Actor, AccountName, AccountUPNSuffix, ActorIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+customDetails:
+  Subject: Subject
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer {{Event}}: {{Subject}}"
+  alertDescriptionFormat: "{{Actor}}: {{Event}} ({{Subject}})."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

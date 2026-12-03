@@ -1,0 +1,44 @@
+id: 90ac444e-973b-4c68-bf1e-29649188090f
+name: FTAPI SecuTransfer - Second factor reset or password reset limit reached
+description: |
+  An account's second factor was reset, or the account hit the limit for password reset requests.
+  Both are ways to take over an account; confirm the owner asked for it.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+  - CredentialAccess
+relevantTechniques:
+  - T1098
+query: |
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType in ("ACCOUNT.TFA_RESET", "ACCOUNT.PASSWORD_RESET_LIMIT_REACHED")
+  | extend Account = tolower(coalesce(tostring(Details.AFFECTED_ACCOUNT), User))
+  | extend AccountName = tostring(split(Account, "@")[0]), AccountUPNSuffix = tostring(split(Account, "@")[1])
+  | project TimeGenerated, Event = EventName, Account, AccountName, AccountUPNSuffix, Actor = User, ActorIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer {{Event}} for {{Account}}"
+  alertDescriptionFormat: "{{Event}} for {{Account}}, done by {{Actor}}."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

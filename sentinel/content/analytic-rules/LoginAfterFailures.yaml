@@ -1,0 +1,59 @@
+id: e0fee652-e837-4fdb-958a-c58256b1c9e2
+name: FTAPI SecuTransfer - Successful login after repeated failures
+description: |
+  An account logged in successfully after at least 5 failed password attempts within the 15
+  minutes before. The guess may have worked. Check whether the success came from one of the
+  failing IPs.
+severity: High
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+relevantTechniques:
+  - T1110
+  - T1078
+query: |
+  let threshold = 5;
+  let window = 15m;
+  let fails = FTAPIAudit
+      | where EventType == "AUTHENTICATION.USER_LOGIN_FAILED"
+      | where tostring(Details.LOGIN_FAILURE_REASON) in ("BAD_CREDENTIALS", "")
+      | project FailAt = TimeGenerated, Account = tolower(User), FailIP = ActorIpAddress;
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType == "AUTHENTICATION.USER_LOGGED_IN"
+  | project SuccessAt = TimeGenerated, Account = tolower(User), ActorIpAddress
+  | join kind=inner fails on Account
+  | where FailAt between ((SuccessAt - window) .. SuccessAt)
+  | summarize Failures = count(), FirstFail = min(FailAt), FailIPs = make_set(FailIP, 20) by Account, SuccessAt, ActorIpAddress
+  | where Failures >= threshold
+  | extend SuccessFromFailingIP = set_has_element(FailIPs, ActorIpAddress)
+  | extend AccountName = tostring(split(Account, "@")[0]), AccountUPNSuffix = tostring(split(Account, "@")[1])
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+customDetails:
+  Failures: Failures
+  SuccessFromFailingIP: SuccessFromFailingIP
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer login for {{Account}} after {{Failures}} failed attempts"
+  alertDescriptionFormat: "{{Account}} logged in from {{ActorIpAddress}} after {{Failures}} failed password attempts within 15 minutes."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

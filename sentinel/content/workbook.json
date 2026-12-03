@@ -1,0 +1,735 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "a1b2c3d4-0001-4000-8000-000000000001",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ]
+            }
+          },
+          {
+            "id": "a1b2c3d4-0002-4000-8000-000000000002",
+            "version": "KqlParameterItem/1.0",
+            "name": "Threshold",
+            "label": "Failures before a success",
+            "type": 1,
+            "isRequired": true,
+            "value": "5"
+          },
+          {
+            "id": "a1b2c3d4-0003-4000-8000-000000000003",
+            "version": "KqlParameterItem/1.0",
+            "name": "WindowMinutes",
+            "label": "Within minutes",
+            "type": 1,
+            "isRequired": true,
+            "value": "15"
+          },
+          {
+            "id": "a1b2c3d4-0001-4000-8000-000000000004",
+            "version": "KqlParameterItem/1.0",
+            "name": "InternalDomains",
+            "label": "Internal domains",
+            "type": 2,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "description": "Email domains of your own organisation; a download by anyone else counts as external. Maintained in the Sentinel watchlist FtapiInternalDomains. While that is empty: every domain that sent a SecuMail or changed the configuration in the last 90 days.",
+            "query": "let listed = _GetWatchlist(\"FtapiInternalDomains\")\n| project Domain = tolower(trim_start(\"@\", trim(@\"\\s+\", tostring(SearchKey))));\nlet guessed = FTAPIAudit\n| where TimeGenerated > ago(90d)\n| where ActorKind == \"USER\" and (EventType == \"SECUMAILS.DELIVERY_SENT\" or EventDomain == \"ADMINISTRATION\")\n| summarize by Domain = tolower(tostring(split(ActorLabel, \"@\")[1]));\nunion listed, (guessed | where toscalar(listed | count) == 0)\n| where isnotempty(Domain)\n| summarize by Domain\n| order by Domain asc",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "value": [
+              "value::all"
+            ],
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-overview",
+      "content": {
+        "json": "## Security overview\nSeverity is assigned by the `FTAPIAudit` function. **High** needs a look; **Medium** is worth watching in volume."
+      }
+    },
+    {
+      "type": 3,
+      "name": "overview-tiles",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\nlet base = FTAPIAudit\n| where TimeGenerated {TimeRange};\nunion\n    (base | where Severity == \"High\" | summarize Value = count() | extend Metric = \"High-severity events\", Order = 1),\n    (base | where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\") | summarize Value = count() | extend Metric = \"Failed logins\", Order = 2),\n    (base | where EventType == \"ACCOUNT.ACCOUNT_LOCKED\" | summarize Value = count() | extend Metric = \"Accounts locked\", Order = 3),\n    (base | where EventName endswith \"DENIED\" | summarize Value = count() | extend Metric = \"Access denied\", Order = 4),\n    (downloads | where Scope == \"External\" | summarize Value = count() | extend Metric = \"External file downloads\", Order = 5),\n    (base | where Category == \"Malware\" | summarize Value = count() | extend Metric = \"Malware found\", Order = 6),\n    (base | where Category in (\"Configuration\", \"API credentials\", \"Platform trust\") | summarize Value = count() | extend Metric = \"Admin changes\", Order = 8)\n| order by Order asc\n| project Metric, Value",
+        "size": 0,
+        "title": "",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "tiles",
+        "timeContextFromParameter": "TimeRange",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Metric",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "maximumSignificantDigits": 4
+              }
+            }
+          },
+          "showBorder": true
+        }
+      }
+    },
+    {
+      "type": 3,
+      "name": "severity-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity in (\"High\", \"Medium\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), Severity",
+        "size": 0,
+        "title": "Security-relevant events over time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange",
+        "chartSettings": {
+          "seriesLabelSettings": [
+            {
+              "seriesName": "High",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "Medium",
+              "color": "orange"
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "severity-by-type",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity in (\"High\", \"Medium\")\n| summarize Events = count(), Actors = dcount(User), SourceIPs = dcount(ActorIpAddress),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Severity, Category, EventType\n| order by Severity asc, Events desc",
+        "size": 0,
+        "title": "What happened, by type",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "4",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Medium",
+                    "representation": "2",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Events",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "high-events",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity == \"High\"\n| project TimeGenerated, Category, Event = EventName, Actor = User,\n    Target = coalesce(tostring(Details.AFFECTED_ACCOUNT), tostring(Details.CLIENT_ID), tostring(Details.CERTIFICATE_ALIAS), tostring(Details.FILE_UUID)),\n    Reason = coalesce(tostring(Details.LOCK_REASON), tostring(Details.DENIAL_REASON), tostring(Details.LICENSE_DENIAL_REASON),\n        tostring(Details.IMPERSONATION_REASON), tostring(Details.VERDICT)),\n    ActorIpAddress, ImpersonatedBy = ActorImpersonatorId\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "High-severity events",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [],
+          "rowLimit": 500
+        },
+        "noDataMessage": "No high-severity events in this time range."
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-auth",
+      "content": {
+        "json": "## Authentication"
+      }
+    },
+    {
+      "type": 3,
+      "name": "logins-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGGED_IN\", \"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Result = iff(EventType == \"AUTHENTICATION.USER_LOGGED_IN\", \"Successful\", \"Failed\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), Result",
+        "size": 0,
+        "title": "Logins over time: failed vs. successful",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange",
+        "chartSettings": {
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Failed",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "Successful",
+              "color": "green"
+            }
+          ]
+        }
+      },
+      "customWidth": "60"
+    },
+    {
+      "type": 3,
+      "name": "failure-reasons",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))\n| summarize Failures = count() by Reason = iff(isempty(Reason), \"(not recorded)\", Reason)\n| order by Failures desc",
+        "size": 0,
+        "title": "Failure reasons",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "piechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "40"
+    },
+    {
+      "type": 3,
+      "name": "top-users",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| summarize Failures = count(), SourceIPs = dcount(ActorIpAddress),\n    Reasons = make_set(coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON)), 10),\n    LastSeen = max(TimeGenerated) by Account = tolower(User)\n| top 10 by Failures",
+        "size": 0,
+        "title": "Most targeted accounts",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Failures",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "by-ip",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| summarize Failures = count(), Accounts = dcount(tolower(User)),\n    Reasons = make_set(coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON)), 10),\n    LastSeen = max(TimeGenerated) by ActorIpAddress\n| order by Failures desc",
+        "size": 0,
+        "title": "Failures by source IP",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Failures",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "success-after-fail",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let threshold = toint({Threshold});\nlet window = {WindowMinutes}m;\nlet fails = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where EventType == \"AUTHENTICATION.USER_LOGIN_FAILED\"\n    | extend Reason = tostring(Details.LOGIN_FAILURE_REASON)\n    | where Reason in (\"BAD_CREDENTIALS\", \"\")\n    | project FailAt = TimeGenerated, Account = tolower(User), FailIP = ActorIpAddress;\nFTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"AUTHENTICATION.USER_LOGGED_IN\"\n| project SuccessAt = TimeGenerated, Account = tolower(User), SuccessIP = ActorIpAddress\n| join kind=inner fails on Account\n| where FailAt between ((SuccessAt - window) .. SuccessAt)\n| summarize Failures = count(), FirstFail = min(FailAt), FailIPs = make_set(FailIP) by Account, SuccessAt, SuccessIP\n| where Failures >= threshold\n| extend SuccessFromFailingIP = set_has_element(FailIPs, SuccessIP)\n| order by SuccessAt desc",
+        "size": 0,
+        "title": "Successful login after {Threshold} or more password failures within {WindowMinutes} minutes (critical)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-admin",
+      "content": {
+        "json": "## Admin & configuration changes\nSecret configuration values are masked by the server before they are recorded."
+      }
+    },
+    {
+      "type": 3,
+      "name": "admin-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), EventType",
+        "size": 0,
+        "title": "Changes over time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "admin-by-actor",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| summarize Changes = count(), Types = make_set(EventName, 10), LastChange = max(TimeGenerated) by Actor = User\n| order by Changes desc",
+        "size": 0,
+        "title": "Changes by actor",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Changes",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "admin-changes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| extend Changes = iff(array_length(Details.CHANGES) > 0, Details.CHANGES,\n    pack_array(bag_pack(\"PROPERTY\", Details.CONFIG_KEY, \"OLD_VALUE\", Details.OLD_VALUE, \"NEW_VALUE\", Details.NEW_VALUE)))\n| mv-expand Change = Changes\n| project TimeGenerated, Actor = User, Event = EventName,\n    Target = coalesce(tostring(Details.AFFECTED_ACCOUNT), tostring(Details.CLIENT_ID), tostring(Details.CERTIFICATE_ALIAS), tostring(Details.GROUP_NAME), tostring(Details.GROUP_UUID)),\n    Property = tostring(Change.PROPERTY), OldValue = tostring(Change.OLD_VALUE), NewValue = tostring(Change.NEW_VALUE),\n    ActorIpAddress, ImpersonatedBy = ActorImpersonatorId\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Change log (one row per changed property)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-denied",
+      "content": {
+        "json": "## Access denied & impersonation"
+      }
+    },
+    {
+      "type": 3,
+      "name": "denied-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventName endswith \"DENIED\"\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), EventType",
+        "size": 0,
+        "title": "Denials over time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "denied-table",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventName endswith \"DENIED\"\n| summarize Denials = count(),\n    Reasons = make_set(coalesce(tostring(Details.DENIAL_REASON), tostring(Details.REASON)), 10),\n    Paths = make_set(coalesce(tostring(Details.REQUEST_PATH), tostring(Details.PATH)), 10),\n    LastSeen = max(TimeGenerated) by EventType, Actor = User, ActorIpAddress\n| order by Denials desc",
+        "size": 0,
+        "title": "Denials by actor and source IP",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Denials",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "impersonation",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let sessions = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where EventType in (\"AUTHORIZATION.IMPERSONATION_STARTED\", \"AUTHORIZATION.IMPERSONATION_DENIED\")\n    | project TimeGenerated, Event = EventName, Admin = User, Target = tostring(Details.AFFECTED_ACCOUNT),\n        Reason = coalesce(tostring(Details.IMPERSONATION_REASON), tostring(Details.DENIAL_REASON)), ActorIpAddress, ActionsAsTarget = long(null);\nlet actions = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where isnotempty(ActorImpersonatorId)\n    | summarize ActionsAsTarget = count(), TimeGenerated = min(TimeGenerated), Events = make_set(EventName, 20) by Target = User, ImpersonatorId = ActorImpersonatorId\n    | project TimeGenerated, Event = \"ACTIONS_WHILE_IMPERSONATED\", Admin = ImpersonatorId, Target, Reason = strcat_array(Events, \", \"), ActorIpAddress = \"\", ActionsAsTarget;\nunion sessions, actions\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Impersonation sessions and what was done in them",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-data",
+      "content": {
+        "json": "## Data movement\nCounts and volumes only; file names stay in the raw events."
+      }
+    },
+    {
+      "type": 3,
+      "name": "deliveries-by-level",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| summarize Deliveries = count() by SecurityLevel = strcat(\"Level \", tostring(Details.SECURITY_LEVEL))",
+        "size": 0,
+        "title": "Deliveries sent by security level",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "piechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "33"
+    },
+    {
+      "type": 3,
+      "name": "downloads-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| summarize MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "Downloaded volume over time (MB)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "67"
+    },
+    {
+      "type": 3,
+      "name": "downloads-by-actor",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
+        "size": 0,
+        "title": "Downloads by actor",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "MB",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "deliveries-by-sender",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| mv-apply Attachment = Details.ATTACHMENTS on (summarize Files = count(), Bytes = sum(tolong(Attachment.FILE_SIZE)))\n| summarize Deliveries = count(), Recipients = sum(array_length(Details.RECIPIENTS)), Files = sum(Files),\n    MB = round(sum(Bytes) / 1048576.0, 2), Levels = make_set(tostring(Details.SECURITY_LEVEL)) by Sender = User\n| order by Deliveries desc",
+        "size": 0,
+        "title": "Deliveries by sender",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Deliveries",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 1,
+      "name": "h-external",
+      "content": {
+        "json": "### External file downloads\nA download is external when the downloader's email domain is not one of the **Internal domains** above (from the watchlist *FtapiInternalDomains*; guessed while it is empty). Downloads through a secure link without a login show as *Unknown*. One row per file; ZIP downloads count each attachment."
+      }
+    },
+    {
+      "type": 3,
+      "name": "external-timechart",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\ndownloads\n| summarize Files = count() by bin(TimeGenerated, {TimeRange:grain}), Scope",
+        "size": 0,
+        "title": "Downloaded files: internal vs. external",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange",
+        "chartSettings": {
+          "seriesLabelSettings": [
+            {
+              "seriesName": "External",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "Internal",
+              "color": "green"
+            },
+            {
+              "seriesName": "Unknown (secure link)",
+              "color": "gray"
+            }
+          ]
+        }
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "external-by-domain",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\ndownloads\n| where Scope == \"External\"\n| summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), Recipients = dcount(Downloader),\n    Deliveries = dcount(DeliveryShare), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Domain\n| order by MB desc",
+        "size": 0,
+        "title": "External downloads by recipient domain",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "MB",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        },
+        "noDataMessage": "No external downloads in this time range."
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "external-by-sender",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\nlet senders = FTAPIAudit\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| project DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID), Sender = User, SecurityLevel = tostring(Details.SECURITY_LEVEL);\ndownloads\n| where Scope == \"External\"\n| join kind=leftouter senders on DeliveryShare\n| summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), RecipientDomains = make_set(Domain, 10),\n    Levels = make_set(SecurityLevel), LastDownload = max(TimeGenerated) by Sender = coalesce(Sender, \"(sent before the feed's retention)\")\n| order by MB desc",
+        "size": 0,
+        "title": "Who sent what was downloaded externally",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "MB",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ]
+        },
+        "noDataMessage": "No external downloads in this time range."
+      }
+    },
+    {
+      "type": 1,
+      "name": "h-threat",
+      "content": {
+        "json": "## Threat protection\nMalware scans of uploaded content and files made accessible in SecuRooms."
+      }
+    },
+    {
+      "type": 3,
+      "name": "malware-results",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain == \"MALWARE_SCAN\"\n| summarize Scans = count() by Result = coalesce(tostring(Details.RESULT), \"(not recorded)\"), Scanner = tostring(Details.SCANNER)\n| order by Scans desc",
+        "size": 0,
+        "title": "Malware scan results",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange",
+        "noDataMessage": "No malware scans in this time range."
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "securooms-accessible",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUROOMS.FILE_MADE_ACCESSIBLE\"\n| summarize Files = count(), Datarooms = dcount(tostring(Details.DATAROOM_UUID)), Encrypted = countif(tostring(Details.ENCRYPTED) == \"true\")\n    by bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "SecuRooms: files made accessible",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 1,
+      "name": "h-health",
+      "content": {
+        "json": "## Feed health\nIndependent of the time range: the whole table, including duplicate copies the poller delivered."
+      }
+    },
+    {
+      "type": 3,
+      "name": "feed-health",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let raw = FTAPIAudit_CL | where isnotnull(Sequence);\nlet seqs = raw | summarize by Sequence | order by Sequence asc | extend Missing = Sequence - prev(Sequence) - 1;\nraw\n| summarize LastEventAt = max(coalesce(OccurredAt, TimeGenerated)), LastIngestAt = max(ingestion_time()),\n    Events = dcount(EventId), Rows = count(), HighestSequence = max(Sequence)\n| extend DuplicateRows = Rows - Events, MissingSequences = toscalar(seqs | where Missing > 0 | summarize sum(Missing)),\n    MinutesSinceLastIngest = datetime_diff('minute', now(), LastIngestAt)\n| project LastEventAt, LastIngestAt, MinutesSinceLastIngest, Events, HighestSequence, DuplicateRows, MissingSequences = coalesce(MissingSequences, 0)",
+        "size": 0,
+        "title": "SIEM export status",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "feed-gaps",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit_CL\n| where isnotnull(Sequence)\n| summarize by Sequence\n| order by Sequence asc\n| extend Previous = prev(Sequence)\n| where Sequence - Previous > 1\n| project MissingFrom = Previous + 1, MissingTo = Sequence - 1, Count = Sequence - Previous - 1",
+        "size": 0,
+        "title": "Sequence gaps (events the SIEM never received)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "noDataMessage": "No gaps: every sequence number arrived."
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "feed-ingest",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "FTAPIAudit_CL\n| where ingestion_time() > ago(7d) and isnotnull(Sequence)\n| summarize Rows = count(), NewEvents = dcount(EventId) by bin(ingestion_time(), 1h)",
+        "size": 0,
+        "title": "Rows ingested per hour (spikes = replays)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart"
+      },
+      "customWidth": "50"
+    }
+  ],
+  "fromTemplateId": "sentinel-UserWorkbook"
+}

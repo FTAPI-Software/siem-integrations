@@ -1,0 +1,70 @@
+[
+  {
+    "name": "TimeGenerated",
+    "type": "datetime"
+  },
+  {
+    "name": "EventId",
+    "type": "string"
+  },
+  {
+    "name": "Sequence",
+    "type": "long"
+  },
+  {
+    "name": "EventDomain",
+    "type": "string"
+  },
+  {
+    "name": "EventName",
+    "type": "string"
+  },
+  {
+    "name": "EventType",
+    "type": "string"
+  },
+  {
+    "name": "ActorKind",
+    "type": "string"
+  },
+  {
+    "name": "ActorId",
+    "type": "string"
+  },
+  {
+    "name": "ActorLabel",
+    "type": "string"
+  },
+  {
+    "name": "ActorIpAddress",
+    "type": "string"
+  },
+  {
+    "name": "ActorUserAgent",
+    "type": "string"
+  },
+  {
+    "name": "ActorClient",
+    "type": "string"
+  },
+  {
+    "name": "ActorImpersonatorId",
+    "type": "string"
+  },
+  {
+    "name": "Details",
+    "type": "dynamic"
+  },
+  {
+    "name": "Source",
+    "type": "string"
+  },
+  {
+    "name": "OccurredAt",
+    "type": "datetime"
+  },
+  {
+    "name": "RecordedAt",
+    "type": "datetime"
+  }
+]

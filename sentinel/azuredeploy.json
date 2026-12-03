@@ -1,0 +1,2130 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "18088853471309835940"
+    },
+    "description": "FTAPI SecuTransfer audit events into Microsoft Sentinel: custom table, DCE, DCR, CCF RestApiPoller, FTAPIAudit function, analytics rule and workbook templates."
+  },
+  "parameters": {
+    "workspaceName": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the existing Log Analytics workspace with Microsoft Sentinel enabled, in this resource group."
+      }
+    },
+    "secuTransferUrl": {
+      "type": "string",
+      "metadata": {
+        "description": "Base URL of the SecuTransfer instance, e.g. https://example.secutransfer.de"
+      }
+    },
+    "apiKey": {
+      "type": "securestring",
+      "metadata": {
+        "description": "SIEM feed token, created in SecuTransfer administration."
+      }
+    },
+    "internalDomains": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Email domains of your own organisation, comma-separated (e.g. example.com, example.de). Seeds the FtapiInternalDomains watchlist: SecuTransfer downloads by any other domain count as external. Empty: no watchlist, the domains that sent SecuMails are used."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Region of the workspace. The DCE and DCR must be in the same region as the workspace."
+      }
+    },
+    "dataCollectionEndpointName": {
+      "type": "string",
+      "defaultValue": "dce-ftapi-secutransfer",
+      "metadata": {
+        "description": "Override only to adopt resources that already exist under other names."
+      }
+    },
+    "dataCollectionRuleName": {
+      "type": "string",
+      "defaultValue": "dcr-ftapi-secutransfer"
+    },
+    "connectorDefinitionName": {
+      "type": "string",
+      "defaultValue": "FtapiSecuTransferConnector"
+    },
+    "connectorName": {
+      "type": "string",
+      "defaultValue": "FtapiSecuTransferPoller"
+    },
+    "functionName": {
+      "type": "string",
+      "defaultValue": "ftapiaudit"
+    }
+  },
+  "variables": {
+    "$fxv#0": [
+      {
+        "name": "TimeGenerated",
+        "type": "datetime"
+      },
+      {
+        "name": "EventId",
+        "type": "string"
+      },
+      {
+        "name": "Sequence",
+        "type": "long"
+      },
+      {
+        "name": "EventDomain",
+        "type": "string"
+      },
+      {
+        "name": "EventName",
+        "type": "string"
+      },
+      {
+        "name": "EventType",
+        "type": "string"
+      },
+      {
+        "name": "ActorKind",
+        "type": "string"
+      },
+      {
+        "name": "ActorId",
+        "type": "string"
+      },
+      {
+        "name": "ActorLabel",
+        "type": "string"
+      },
+      {
+        "name": "ActorIpAddress",
+        "type": "string"
+      },
+      {
+        "name": "ActorUserAgent",
+        "type": "string"
+      },
+      {
+        "name": "ActorClient",
+        "type": "string"
+      },
+      {
+        "name": "ActorImpersonatorId",
+        "type": "string"
+      },
+      {
+        "name": "Details",
+        "type": "dynamic"
+      },
+      {
+        "name": "Source",
+        "type": "string"
+      },
+      {
+        "name": "OccurredAt",
+        "type": "datetime"
+      },
+      {
+        "name": "RecordedAt",
+        "type": "datetime"
+      }
+    ],
+    "$fxv#1": [
+      {
+        "name": "id",
+        "type": "string"
+      },
+      {
+        "name": "sequence",
+        "type": "long"
+      },
+      {
+        "name": "type",
+        "type": "dynamic"
+      },
+      {
+        "name": "occurredAt",
+        "type": "datetime"
+      },
+      {
+        "name": "actor",
+        "type": "dynamic"
+      },
+      {
+        "name": "details",
+        "type": "dynamic"
+      },
+      {
+        "name": "source",
+        "type": "string"
+      },
+      {
+        "name": "recordedAt",
+        "type": "datetime"
+      }
+    ],
+    "$fxv#2": "source\n| extend TimeGenerated = todatetime(occurredAt)\n| extend OccurredAt = todatetime(occurredAt)\n| extend RecordedAt = todatetime(recordedAt)\n| extend EventId = tostring(id)\n| extend Sequence = tolong(sequence)\n| extend EventDomain = tostring(['type']['domain'])\n| extend EventName = tostring(['type']['name'])\n| extend EventType = tostring(['type']['qualifiedName'])\n| extend ActorKind = tostring(actor['kind'])\n| extend ActorId = tostring(actor['id'])\n| extend ActorLabel = tostring(actor['label'])\n| extend ActorIpAddress = tostring(actor['ipAddress'])\n| extend ActorUserAgent = tostring(actor['userAgent'])\n| extend ActorClient = tostring(actor['client'])\n| extend ActorImpersonatorId = tostring(actor['impersonatorId'])\n| extend Details = details\n| extend Source = tostring(['source'])\n| project TimeGenerated, OccurredAt, RecordedAt, EventId, Sequence, EventDomain, EventName, EventType, ActorKind, ActorId, ActorLabel, ActorIpAddress, ActorUserAgent, ActorClient, ActorImpersonatorId, Details, Source\n",
+    "$fxv#3": {
+      "availability": {
+        "isPreview": true,
+        "status": 1
+      },
+      "connectivityCriteria": [
+        {
+          "type": "HasDataConnectors",
+          "value": null
+        }
+      ],
+      "dataTypes": [
+        {
+          "lastDataReceivedQuery": "FTAPIAudit_CL | summarize Time = max(TimeGenerated) | where isnotempty(Time)",
+          "name": "FTAPIAudit_CL"
+        }
+      ],
+      "descriptionMarkdown": "Pulls audit events (logins, admin changes, access denials, SecuMail and SecuRoom activity) from the SecuTransfer SIEM feed `/siem/v1/audit-events` into the `FTAPIAudit_CL` table. Query them through the `FTAPIAudit` function, which removes duplicate deliveries.",
+      "graphQueries": [
+        {
+          "baseQuery": "FTAPIAudit_CL",
+          "legend": "FTAPIAudit_CL",
+          "metricName": "Total events received"
+        }
+      ],
+      "instructionSteps": [
+        {
+          "title": "Connect SecuTransfer",
+          "description": "This connector is deployed with its ARM template, which already carries the SecuTransfer URL and the SIEM feed token. To change either, redeploy the template with the new values. The token is generated in the SecuTransfer administration (SIEM / log settings, system administrator) and shown only once."
+        }
+      ],
+      "isConnectivityCriteriasMatchSome": false,
+      "permissions": {
+        "customs": null,
+        "licenses": null,
+        "resourceProvider": [
+          {
+            "permissionsDisplayText": "Read and write permissions on the workspace are required.",
+            "provider": "Microsoft.OperationalInsights/workspaces",
+            "providerDisplayName": "Workspace",
+            "requiredPermissions": {
+              "action": false,
+              "delete": true,
+              "read": true,
+              "write": true
+            },
+            "scope": "Workspace"
+          }
+        ],
+        "tenant": null
+      },
+      "publisher": "FTAPI Software GmbH",
+      "title": "FTAPI SecuTransfer Audit Events"
+    },
+    "$fxv#4": "// One row per audit event. The poller delivers at least once, so copies are expected.\n// The first-ingested copy wins: Log Analytics overwrites TimeGenerated with the ingestion time\n// when it is more than 2 days old, so a later replay carries a wrong TimeGenerated.\nFTAPIAudit_CL\n| where isnotempty(EventId)\n| extend IngestedAt = ingestion_time()\n| summarize arg_min(IngestedAt, *) by EventId\n| extend OccurredAt = coalesce(OccurredAt, TimeGenerated)\n| extend TimeGenerated = OccurredAt\n| extend TargetUser = tostring(Details.LOGIN_EMAIL)\n| extend User = iff(EventType == \"AUTHENTICATION.USER_LOGIN_FAILED\" or ActorLabel =~ \"unauthenticated\",\n                    coalesce(TargetUser, ActorLabel),\n                    ActorLabel)\n| where EventType != \"AUDIT.EVENTS_VIEWED\"\n// Severity is ours, not the feed's: High needs a look, Medium is worth watching in volume.\n// Types not listed (logins, deliveries, downloads, scans with a clean result) are Informational.\n| lookup kind=leftouter (datatable(EventType: string, Severity: string, Category: string) [\n    \"ACCOUNT.ACCOUNT_LOCKED\", \"High\", \"Account protection\",\n    \"ACCOUNT.PASSWORD_RESET_LIMIT_REACHED\", \"High\", \"Account protection\",\n    \"ACCOUNT.TFA_RESET\", \"High\", \"Account protection\",\n    \"AUTHORIZATION.IMPERSONATION_STARTED\", \"High\", \"Privileged access\",\n    \"AUTHORIZATION.IMPERSONATION_DENIED\", \"High\", \"Privileged access\",\n    \"AUDIT.SIEM_ACCESS_DENIED\", \"High\", \"Privileged access\",\n    \"PROVISIONING.CLIENT_CREDENTIALS_CREATED\", \"High\", \"API credentials\",\n    \"PROVISIONING.CLIENT_CREDENTIALS_RENEWED\", \"High\", \"API credentials\",\n    \"PROVISIONING.CLIENT_CREDENTIALS_REMOVED\", \"High\", \"API credentials\",\n    \"ADMINISTRATION.TLS_CERTIFICATE_ADDED\", \"High\", \"Platform trust\",\n    \"ADMINISTRATION.TLS_CERTIFICATE_REPLACED\", \"High\", \"Platform trust\",\n    \"ADMINISTRATION.TLS_CERTIFICATE_DELETED\", \"High\", \"Platform trust\",\n    \"ADMINISTRATION.LICENSE_UPDATE_DENIED\", \"High\", \"Platform trust\",\n    \"AUTHENTICATION.USER_LOGIN_FAILED\", \"Medium\", \"Authentication\",\n    \"AUTHENTICATION.TFA_FAILED\", \"Medium\", \"Authentication\",\n    \"AUTHORIZATION.ACCESS_DENIED\", \"Medium\", \"Access denied\",\n    \"SECUMAILS.DELIVERY_ACCESS_DENIED\", \"Medium\", \"Access denied\",\n    \"ACCOUNT.ACCOUNT_CREATED\", \"Medium\", \"Account changes\",\n    \"ACCOUNT.ACCOUNT_CHANGED\", \"Medium\", \"Account changes\",\n    \"ACCOUNT.ACCOUNT_DELETED\", \"Medium\", \"Account changes\",\n    \"ACCOUNT.ACCOUNT_UNLOCKED\", \"Medium\", \"Account changes\",\n    \"ACCOUNT.EMAIL_CHANGE_REQUESTED\", \"Medium\", \"Account changes\",\n    \"ACCOUNT.PASSWORD_RESET_REQUESTED\", \"Medium\", \"Account changes\",\n    \"ADMINISTRATION.CONFIG_CHANGED\", \"Medium\", \"Configuration\",\n    \"ADMINISTRATION.GROUP_CONFIG_CHANGED\", \"Medium\", \"Configuration\",\n    \"ADMINISTRATION.GROUP_CREATED\", \"Medium\", \"Configuration\",\n    \"ADMINISTRATION.GROUP_DELETED\", \"Medium\", \"Configuration\",\n    \"ADMINISTRATION.GROUP_CHANGED\", \"Medium\", \"Configuration\",\n    \"ADMINISTRATION.LICENSE_UPDATED\", \"Medium\", \"Configuration\",\n    \"SECUMAILS.DELIVERY_PASSWORD_RESET\", \"Medium\", \"Data movement\",\n    \"SECUMAILS.DELIVERY_WITHDRAWN\", \"Medium\", \"Data movement\",\n    \"REPORTING.REPORT_GENERATED\", \"Medium\", \"Data movement\"\n  ]) on EventType\n| extend MalwareFound = EventDomain == \"MALWARE_SCAN\" and tostring(Details.RESULT) == \"VIRUS_FOUND\"\n| extend Severity = case(MalwareFound, \"High\", isempty(Severity), \"Informational\", Severity)\n| extend Category = case(MalwareFound, \"Malware\", isempty(Category), EventDomain, Category)\n| project-away MalwareFound\n",
+    "tableName": "FTAPIAudit_CL",
+    "internalDomainList": "[filter(map(split(parameters('internalDomains'), ','), lambda('d', toLower(trim(lambdaVariables('d'))))), lambda('d', not(empty(lambdaVariables('d')))))]",
+    "streamName": "[format('Custom-{0}', variables('tableName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[format('{0}/{1}', parameters('workspaceName'), variables('tableName'))]",
+      "properties": {
+        "schema": {
+          "name": "[variables('tableName')]",
+          "columns": "[variables('$fxv#0')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionEndpoints",
+      "apiVersion": "2023-03-11",
+      "name": "[parameters('dataCollectionEndpointName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "networkAcls": {
+          "publicNetworkAccess": "Enabled"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2023-03-11",
+      "name": "[parameters('dataCollectionRuleName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "dataCollectionEndpointId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dataCollectionEndpointName'))]",
+        "streamDeclarations": {
+          "[format('{0}', variables('streamName'))]": {
+            "columns": "[variables('$fxv#1')]"
+          }
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "workspace",
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [
+              "[variables('streamName')]"
+            ],
+            "destinations": [
+              "workspace"
+            ],
+            "outputStream": "[variables('streamName')]",
+            "transformKql": "[trim(variables('$fxv#2'))]"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dataCollectionEndpointName'))]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), variables('tableName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.SecurityInsights/dataConnectorDefinitions",
+      "apiVersion": "2024-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+      "name": "[parameters('connectorDefinitionName')]",
+      "kind": "Customizable",
+      "properties": {
+        "connectorUiConfig": "[union(variables('$fxv#3'), createObject('id', parameters('connectorDefinitionName')))]"
+      }
+    },
+    {
+      "type": "Microsoft.SecurityInsights/dataConnectors",
+      "apiVersion": "2024-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+      "name": "[parameters('connectorName')]",
+      "kind": "RestApiPoller",
+      "properties": {
+        "connectorDefinitionName": "[parameters('connectorDefinitionName')]",
+        "isActive": true,
+        "dataType": "[variables('tableName')]",
+        "dcrConfig": {
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dataCollectionEndpointName')), '2023-03-11').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dataCollectionRuleName')), '2023-03-11').immutableId]",
+          "streamName": "[variables('streamName')]"
+        },
+        "auth": {
+          "type": "APIKey",
+          "apiKeyName": "Authorization",
+          "apiKeyIdentifier": "Bearer",
+          "apiKey": "[parameters('apiKey')]"
+        },
+        "request": {
+          "apiEndpoint": "[format('{0}/siem/v1/audit-events', parameters('secuTransferUrl'))]",
+          "httpMethod": "GET",
+          "headers": {
+            "Accept": "application/json"
+          },
+          "queryWindowInMin": 5,
+          "startTimeAttributeName": "from",
+          "endTimeAttributeName": "to",
+          "retryCount": 3,
+          "timeoutInSeconds": 60
+        },
+        "paging": {
+          "pagingType": "PersistentToken",
+          "nextPageParaName": "cursor",
+          "nextPageTokenJsonPath": "$.nextCursor",
+          "pageSize": 1000,
+          "pageSizeParameterName": "limit"
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$.events"
+          ],
+          "format": "json"
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName')), 'Microsoft.SecurityInsights/dataConnectorDefinitions', parameters('connectorDefinitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dataCollectionEndpointName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dataCollectionRuleName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2020-08-01",
+      "name": "[format('{0}/{1}', parameters('workspaceName'), parameters('functionName'))]",
+      "properties": {
+        "category": "FTAPI SecuTransfer",
+        "displayName": "FTAPIAudit",
+        "functionAlias": "FTAPIAudit",
+        "version": 2,
+        "query": "[variables('$fxv#4')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), variables('tableName'))]"
+      ]
+    },
+    {
+      "condition": "[not(empty(variables('internalDomainList')))]",
+      "type": "Microsoft.SecurityInsights/watchlists",
+      "apiVersion": "2024-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+      "name": "FtapiInternalDomains",
+      "properties": {
+        "displayName": "FTAPI SecuTransfer internal domains",
+        "description": "Email domains of your own organisation, one per row (e.g. example.com). SecuTransfer downloads by any other domain count as external. While this list is empty, the domains that sent SecuMails are used.",
+        "provider": "FTAPI Software GmbH",
+        "source": "FtapiInternalDomains.csv",
+        "sourceType": "Local",
+        "itemsSearchKey": "Domain",
+        "contentType": "text/csv",
+        "numberOfLinesToSkip": 0,
+        "rawContent": "[format('Domain\r\n{0}\r\n', join(variables('internalDomainList'), '\r\n'))]"
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "ftapi-secutransfer-content",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "workspaceName": {
+            "value": "[parameters('workspaceName')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "connectorDefinitionName": {
+            "value": "[parameters('connectorDefinitionName')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "languageVersion": "2.0",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "12300464666522941713"
+            },
+            "description": "Sentinel solution package: analytics rule templates and the workbook template. Customers enable rules and save the workbook from their templates, so a redeploy never overwrites their copies."
+          },
+          "functions": [
+            {
+              "namespace": "__bicep",
+              "members": {
+                "isoDuration": {
+                  "parameters": [
+                    {
+                      "type": "string",
+                      "name": "d"
+                    }
+                  ],
+                  "output": {
+                    "type": "string",
+                    "value": "[if(endsWith(parameters('d'), 'd'), format('P{0}', toUpper(parameters('d'))), format('PT{0}', toUpper(parameters('d'))))]"
+                  },
+                  "metadata": {
+                    "description": "Azure-Sentinel YAML durations (1h, 14d) to ISO 8601 (PT1H, P14D)."
+                  }
+                },
+                "productId": {
+                  "parameters": [
+                    {
+                      "type": "string",
+                      "name": "solution"
+                    },
+                    {
+                      "type": "string",
+                      "name": "kind"
+                    },
+                    {
+                      "type": "string",
+                      "name": "abbreviation"
+                    },
+                    {
+                      "type": "string",
+                      "name": "contentId"
+                    },
+                    {
+                      "type": "string",
+                      "name": "version"
+                    }
+                  ],
+                  "output": {
+                    "type": "string",
+                    "value": "[format('{0}-{1}-{2}', take(parameters('solution'), 50), parameters('abbreviation'), uniqueString(format('{0}-{1}-{2}-{3}', parameters('solution'), parameters('kind'), parameters('contentId'), parameters('version'))))]"
+                  }
+                }
+              }
+            }
+          ],
+          "parameters": {
+            "workspaceName": {
+              "type": "string",
+              "metadata": {
+                "description": "Name of the existing Log Analytics workspace with Microsoft Sentinel enabled, in this resource group."
+              }
+            },
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]",
+              "metadata": {
+                "description": "Region of the workspace."
+              }
+            },
+            "connectorDefinitionName": {
+              "type": "string",
+              "defaultValue": "FtapiSecuTransferConnector",
+              "metadata": {
+                "description": "Connector definition the rules depend on."
+              }
+            }
+          },
+          "variables": {
+            "$fxv#0": {
+              "id": "8bf0a025-4682-4210-9c75-ad9b18af073a",
+              "name": "FTAPI SecuTransfer - Many failed logins from one IP address",
+              "description": "One source IP failed to log in to SecuTransfer at least 10 times within an hour, across one or\nmore accounts: brute force or password spraying. Logins that only still need the second factor\n(TFA_REQUIRED) do not count.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "CredentialAccess"
+              ],
+              "relevantTechniques": [
+                "T1110"
+              ],
+              "query": "let threshold = 10;\nFTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))\n| where Reason !in (\"TFA_REQUIRED\", \"LICENSE_INVALID\")\n| where isnotempty(ActorIpAddress)\n| summarize Failures = count(), Accounts = dcount(tolower(User)), TargetAccounts = make_set(tolower(User), 20),\n    Reasons = make_set(Reason, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ActorIpAddress\n| where Failures >= threshold\n",
+              "entityMappings": [
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Failures": "Failures",
+                "Accounts": "Accounts"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "{{Failures}} failed SecuTransfer logins from {{ActorIpAddress}}",
+                "alertDescriptionFormat": "{{ActorIpAddress}} failed {{Failures}} logins against {{Accounts}} account(s) within an hour."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#1": {
+              "id": "2ef1327b-0480-4db9-b7db-14474ca02db8",
+              "name": "FTAPI SecuTransfer - Many failed logins for one account",
+              "description": "One SecuTransfer account failed to log in at least 10 times within an hour, from one or more\nsource IPs: a targeted guessing attack on that account.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "CredentialAccess"
+              ],
+              "relevantTechniques": [
+                "T1110"
+              ],
+              "query": "let threshold = 10;\nFTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))\n| where Reason !in (\"TFA_REQUIRED\", \"LICENSE_INVALID\")\n| where isnotempty(User) and User != \"unauthenticated\"\n| summarize Failures = count(), SourceIPs = dcount(ActorIpAddress), IpAddresses = make_set(ActorIpAddress, 20),\n    Reasons = make_set(Reason, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Account = tolower(User)\n| where Failures >= threshold\n| extend AccountName = tostring(split(Account, \"@\")[0]), AccountUPNSuffix = tostring(split(Account, \"@\")[1])\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Failures": "Failures",
+                "SourceIPs": "SourceIPs"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "{{Failures}} failed SecuTransfer logins for {{Account}}",
+                "alertDescriptionFormat": "{{Account}} had {{Failures}} failed logins from {{SourceIPs}} source IP(s) within an hour."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#10": {
+              "id": "42cda867-c0a4-4d4b-99a3-8b77f8e1c513",
+              "name": "FTAPI SecuTransfer - Large download volume to one external domain",
+              "description": "Recipients of one external email domain downloaded at least 50 files or 500 MB of SecuMail\nattachments within an hour. Internal domains come from the FtapiInternalDomains watchlist\n(exact domains, no subdomain matching). While it is empty, every domain that sent a SecuMail or\nchanged the configuration in the last 14 days counts as internal.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "14d",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "Exfiltration"
+              ],
+              "relevantTechniques": [
+                "T1567"
+              ],
+              "query": "let fileThreshold = 50;\nlet mbThreshold = 500;\nlet listed = _GetWatchlist(\"FtapiInternalDomains\")\n    | project Domain = tolower(trim_start(\"@\", trim(@\"\\s+\", tostring(SearchKey))));\nlet guessed = FTAPIAudit\n    | where ActorKind == \"USER\" and (EventType == \"SECUMAILS.DELIVERY_SENT\" or EventDomain == \"ADMINISTRATION\")\n    | summarize by Domain = tolower(tostring(split(ActorLabel, \"@\")[1]));\nlet internal = union listed, (guessed | where toscalar(listed | count) == 0)\n    | where isnotempty(Domain);\nlet senders = FTAPIAudit\n    | where EventType == \"SECUMAILS.DELIVERY_SENT\"\n    | project DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID), Sender = tolower(User);\nFTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| where isnotempty(Domain) and Domain !in (internal)\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID)\n| join kind=leftouter senders on DeliveryShare\n| summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), Recipients = dcount(Downloader),\n    Senders = make_set(Sender, 10), IpAddresses = make_set(ActorIpAddress, 20), LastDownload = max(TimeGenerated) by Domain\n| where Files >= fileThreshold or MB >= mbThreshold\n",
+              "entityMappings": [
+                {
+                  "entityType": "DNS",
+                  "fieldMappings": [
+                    {
+                      "identifier": "DomainName",
+                      "columnName": "Domain"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Files": "Files",
+                "MB": "MB",
+                "Recipients": "Recipients"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "{{MB}} MB downloaded from SecuTransfer by {{Domain}}",
+                "alertDescriptionFormat": "{{Recipients}} recipient(s) at {{Domain}} downloaded {{Files}} files ({{MB}} MB) within an hour."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.1.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#11": {
+              "version": "Notebook/1.0",
+              "items": [
+                {
+                  "type": 9,
+                  "name": "parameters",
+                  "content": {
+                    "version": "KqlParameterItem/1.0",
+                    "parameters": [
+                      {
+                        "id": "a1b2c3d4-0001-4000-8000-000000000001",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "TimeRange",
+                        "label": "Time range",
+                        "type": 4,
+                        "isRequired": true,
+                        "value": {
+                          "durationMs": 86400000
+                        },
+                        "typeSettings": {
+                          "selectableValues": [
+                            {
+                              "durationMs": 3600000
+                            },
+                            {
+                              "durationMs": 14400000
+                            },
+                            {
+                              "durationMs": 86400000
+                            },
+                            {
+                              "durationMs": 604800000
+                            },
+                            {
+                              "durationMs": 2592000000
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "a1b2c3d4-0002-4000-8000-000000000002",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "Threshold",
+                        "label": "Failures before a success",
+                        "type": 1,
+                        "isRequired": true,
+                        "value": "5"
+                      },
+                      {
+                        "id": "a1b2c3d4-0003-4000-8000-000000000003",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "WindowMinutes",
+                        "label": "Within minutes",
+                        "type": 1,
+                        "isRequired": true,
+                        "value": "15"
+                      },
+                      {
+                        "id": "a1b2c3d4-0001-4000-8000-000000000004",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "InternalDomains",
+                        "label": "Internal domains",
+                        "type": 2,
+                        "multiSelect": true,
+                        "quote": "'",
+                        "delimiter": ",",
+                        "description": "Email domains of your own organisation; a download by anyone else counts as external. Maintained in the Sentinel watchlist FtapiInternalDomains. While that is empty: every domain that sent a SecuMail or changed the configuration in the last 90 days.",
+                        "query": "let listed = _GetWatchlist(\"FtapiInternalDomains\")\n| project Domain = tolower(trim_start(\"@\", trim(@\"\\s+\", tostring(SearchKey))));\nlet guessed = FTAPIAudit\n| where TimeGenerated > ago(90d)\n| where ActorKind == \"USER\" and (EventType == \"SECUMAILS.DELIVERY_SENT\" or EventDomain == \"ADMINISTRATION\")\n| summarize by Domain = tolower(tostring(split(ActorLabel, \"@\")[1]));\nunion listed, (guessed | where toscalar(listed | count) == 0)\n| where isnotempty(Domain)\n| summarize by Domain\n| order by Domain asc",
+                        "typeSettings": {
+                          "additionalResourceOptions": [
+                            "value::all"
+                          ],
+                          "showDefault": false
+                        },
+                        "defaultValue": "value::all",
+                        "value": [
+                          "value::all"
+                        ],
+                        "queryType": 0,
+                        "resourceType": "microsoft.operationalinsights/workspaces"
+                      }
+                    ],
+                    "style": "pills",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces"
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-overview",
+                  "content": {
+                    "json": "## Security overview\nSeverity is assigned by the `FTAPIAudit` function. **High** needs a look; **Medium** is worth watching in volume."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "overview-tiles",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\nlet base = FTAPIAudit\n| where TimeGenerated {TimeRange};\nunion\n    (base | where Severity == \"High\" | summarize Value = count() | extend Metric = \"High-severity events\", Order = 1),\n    (base | where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\") | summarize Value = count() | extend Metric = \"Failed logins\", Order = 2),\n    (base | where EventType == \"ACCOUNT.ACCOUNT_LOCKED\" | summarize Value = count() | extend Metric = \"Accounts locked\", Order = 3),\n    (base | where EventName endswith \"DENIED\" | summarize Value = count() | extend Metric = \"Access denied\", Order = 4),\n    (downloads | where Scope == \"External\" | summarize Value = count() | extend Metric = \"External file downloads\", Order = 5),\n    (base | where Category == \"Malware\" | summarize Value = count() | extend Metric = \"Malware found\", Order = 6),\n    (base | where Category in (\"Configuration\", \"API credentials\", \"Platform trust\") | summarize Value = count() | extend Metric = \"Admin changes\", Order = 8)\n| order by Order asc\n| project Metric, Value",
+                    "size": 0,
+                    "title": "",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "tiles",
+                    "timeContextFromParameter": "TimeRange",
+                    "tileSettings": {
+                      "titleContent": {
+                        "columnMatch": "Metric",
+                        "formatter": 1
+                      },
+                      "leftContent": {
+                        "columnMatch": "Value",
+                        "formatter": 12,
+                        "formatOptions": {
+                          "palette": "auto"
+                        },
+                        "numberFormat": {
+                          "unit": 17,
+                          "options": {
+                            "maximumSignificantDigits": 4
+                          }
+                        }
+                      },
+                      "showBorder": true
+                    }
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "severity-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity in (\"High\", \"Medium\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), Severity",
+                    "size": 0,
+                    "title": "Security-relevant events over time",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange",
+                    "chartSettings": {
+                      "seriesLabelSettings": [
+                        {
+                          "seriesName": "High",
+                          "color": "redBright"
+                        },
+                        {
+                          "seriesName": "Medium",
+                          "color": "orange"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "severity-by-type",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity in (\"High\", \"Medium\")\n| summarize Events = count(), Actors = dcount(User), SourceIPs = dcount(ActorIpAddress),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Severity, Category, EventType\n| order by Severity asc, Events desc",
+                    "size": 0,
+                    "title": "What happened, by type",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Severity",
+                          "formatter": 18,
+                          "formatOptions": {
+                            "thresholdsOptions": "icons",
+                            "thresholdsGrid": [
+                              {
+                                "operator": "==",
+                                "thresholdValue": "High",
+                                "representation": "4",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Medium",
+                                "representation": "2",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "Default",
+                                "representation": "success",
+                                "text": "{0}{1}"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "columnMatch": "Events",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "high-events",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where Severity == \"High\"\n| project TimeGenerated, Category, Event = EventName, Actor = User,\n    Target = coalesce(tostring(Details.AFFECTED_ACCOUNT), tostring(Details.CLIENT_ID), tostring(Details.CERTIFICATE_ALIAS), tostring(Details.FILE_UUID)),\n    Reason = coalesce(tostring(Details.LOCK_REASON), tostring(Details.DENIAL_REASON), tostring(Details.LICENSE_DENIAL_REASON),\n        tostring(Details.IMPERSONATION_REASON), tostring(Details.VERDICT)),\n    ActorIpAddress, ImpersonatedBy = ActorImpersonatorId\n| order by TimeGenerated desc",
+                    "size": 0,
+                    "title": "High-severity events",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [],
+                      "rowLimit": 500
+                    },
+                    "noDataMessage": "No high-severity events in this time range."
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-auth",
+                  "content": {
+                    "json": "## Authentication"
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "logins-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGGED_IN\", \"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Result = iff(EventType == \"AUTHENTICATION.USER_LOGGED_IN\", \"Successful\", \"Failed\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), Result",
+                    "size": 0,
+                    "title": "Logins over time: failed vs. successful",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange",
+                    "chartSettings": {
+                      "seriesLabelSettings": [
+                        {
+                          "seriesName": "Failed",
+                          "color": "redBright"
+                        },
+                        {
+                          "seriesName": "Successful",
+                          "color": "green"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "60"
+                },
+                {
+                  "type": 3,
+                  "name": "failure-reasons",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))\n| summarize Failures = count() by Reason = iff(isempty(Reason), \"(not recorded)\", Reason)\n| order by Failures desc",
+                    "size": 0,
+                    "title": "Failure reasons",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "piechart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "40"
+                },
+                {
+                  "type": 3,
+                  "name": "top-users",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| summarize Failures = count(), SourceIPs = dcount(ActorIpAddress),\n    Reasons = make_set(coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON)), 10),\n    LastSeen = max(TimeGenerated) by Account = tolower(User)\n| top 10 by Failures",
+                    "size": 0,
+                    "title": "Most targeted accounts",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Failures",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "by-ip",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType in (\"AUTHENTICATION.USER_LOGIN_FAILED\", \"AUTHENTICATION.TFA_FAILED\")\n| summarize Failures = count(), Accounts = dcount(tolower(User)),\n    Reasons = make_set(coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON)), 10),\n    LastSeen = max(TimeGenerated) by ActorIpAddress\n| order by Failures desc",
+                    "size": 0,
+                    "title": "Failures by source IP",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Failures",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "success-after-fail",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let threshold = toint({Threshold});\nlet window = {WindowMinutes}m;\nlet fails = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where EventType == \"AUTHENTICATION.USER_LOGIN_FAILED\"\n    | extend Reason = tostring(Details.LOGIN_FAILURE_REASON)\n    | where Reason in (\"BAD_CREDENTIALS\", \"\")\n    | project FailAt = TimeGenerated, Account = tolower(User), FailIP = ActorIpAddress;\nFTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"AUTHENTICATION.USER_LOGGED_IN\"\n| project SuccessAt = TimeGenerated, Account = tolower(User), SuccessIP = ActorIpAddress\n| join kind=inner fails on Account\n| where FailAt between ((SuccessAt - window) .. SuccessAt)\n| summarize Failures = count(), FirstFail = min(FailAt), FailIPs = make_set(FailIP) by Account, SuccessAt, SuccessIP\n| where Failures >= threshold\n| extend SuccessFromFailingIP = set_has_element(FailIPs, SuccessIP)\n| order by SuccessAt desc",
+                    "size": 0,
+                    "title": "Successful login after {Threshold} or more password failures within {WindowMinutes} minutes (critical)",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange"
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-admin",
+                  "content": {
+                    "json": "## Admin & configuration changes\nSecret configuration values are masked by the server before they are recorded."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "admin-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), EventType",
+                    "size": 0,
+                    "title": "Changes over time",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "barchart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "admin-by-actor",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| summarize Changes = count(), Types = make_set(EventName, 10), LastChange = max(TimeGenerated) by Actor = User\n| order by Changes desc",
+                    "size": 0,
+                    "title": "Changes by actor",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Changes",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "blue"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "admin-changes",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain in (\"ADMINISTRATION\", \"ACCOUNT\", \"PROVISIONING\")\n| extend Changes = iff(array_length(Details.CHANGES) > 0, Details.CHANGES,\n    pack_array(bag_pack(\"PROPERTY\", Details.CONFIG_KEY, \"OLD_VALUE\", Details.OLD_VALUE, \"NEW_VALUE\", Details.NEW_VALUE)))\n| mv-expand Change = Changes\n| project TimeGenerated, Actor = User, Event = EventName,\n    Target = coalesce(tostring(Details.AFFECTED_ACCOUNT), tostring(Details.CLIENT_ID), tostring(Details.CERTIFICATE_ALIAS), tostring(Details.GROUP_NAME), tostring(Details.GROUP_UUID)),\n    Property = tostring(Change.PROPERTY), OldValue = tostring(Change.OLD_VALUE), NewValue = tostring(Change.NEW_VALUE),\n    ActorIpAddress, ImpersonatedBy = ActorImpersonatorId\n| order by TimeGenerated desc",
+                    "size": 0,
+                    "title": "Change log (one row per changed property)",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange"
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-denied",
+                  "content": {
+                    "json": "## Access denied & impersonation"
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "denied-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventName endswith \"DENIED\"\n| summarize count() by bin(TimeGenerated, {TimeRange:grain}), EventType",
+                    "size": 0,
+                    "title": "Denials over time",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "denied-table",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventName endswith \"DENIED\"\n| summarize Denials = count(),\n    Reasons = make_set(coalesce(tostring(Details.DENIAL_REASON), tostring(Details.REASON)), 10),\n    Paths = make_set(coalesce(tostring(Details.REQUEST_PATH), tostring(Details.PATH)), 10),\n    LastSeen = max(TimeGenerated) by EventType, Actor = User, ActorIpAddress\n| order by Denials desc",
+                    "size": 0,
+                    "title": "Denials by actor and source IP",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Denials",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "impersonation",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let sessions = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where EventType in (\"AUTHORIZATION.IMPERSONATION_STARTED\", \"AUTHORIZATION.IMPERSONATION_DENIED\")\n    | project TimeGenerated, Event = EventName, Admin = User, Target = tostring(Details.AFFECTED_ACCOUNT),\n        Reason = coalesce(tostring(Details.IMPERSONATION_REASON), tostring(Details.DENIAL_REASON)), ActorIpAddress, ActionsAsTarget = long(null);\nlet actions = FTAPIAudit\n| where TimeGenerated {TimeRange}\n    | where isnotempty(ActorImpersonatorId)\n    | summarize ActionsAsTarget = count(), TimeGenerated = min(TimeGenerated), Events = make_set(EventName, 20) by Target = User, ImpersonatorId = ActorImpersonatorId\n    | project TimeGenerated, Event = \"ACTIONS_WHILE_IMPERSONATED\", Admin = ImpersonatorId, Target, Reason = strcat_array(Events, \", \"), ActorIpAddress = \"\", ActionsAsTarget;\nunion sessions, actions\n| order by TimeGenerated desc",
+                    "size": 0,
+                    "title": "Impersonation sessions and what was done in them",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange"
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-data",
+                  "content": {
+                    "json": "## Data movement\nCounts and volumes only; file names stay in the raw events."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "deliveries-by-level",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| summarize Deliveries = count() by SecurityLevel = strcat(\"Level \", tostring(Details.SECURITY_LEVEL))",
+                    "size": 0,
+                    "title": "Deliveries sent by security level",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "piechart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "33"
+                },
+                {
+                  "type": 3,
+                  "name": "downloads-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| summarize MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
+                    "size": 0,
+                    "title": "Downloaded volume over time (MB)",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "67"
+                },
+                {
+                  "type": 3,
+                  "name": "downloads-by-actor",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
+                    "size": 0,
+                    "title": "Downloads by actor",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "MB",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "blue"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "deliveries-by-sender",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| mv-apply Attachment = Details.ATTACHMENTS on (summarize Files = count(), Bytes = sum(tolong(Attachment.FILE_SIZE)))\n| summarize Deliveries = count(), Recipients = sum(array_length(Details.RECIPIENTS)), Files = sum(Files),\n    MB = round(sum(Bytes) / 1048576.0, 2), Levels = make_set(tostring(Details.SECURITY_LEVEL)) by Sender = User\n| order by Deliveries desc",
+                    "size": 0,
+                    "title": "Deliveries by sender",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Deliveries",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "blue"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 1,
+                  "name": "h-external",
+                  "content": {
+                    "json": "### External file downloads\nA download is external when the downloader's email domain is not one of the **Internal domains** above (from the watchlist *FtapiInternalDomains*; guessed while it is empty). Downloads through a secure link without a login show as *Unknown*. One row per file; ZIP downloads count each attachment."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "external-timechart",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\ndownloads\n| summarize Files = count() by bin(TimeGenerated, {TimeRange:grain}), Scope",
+                    "size": 0,
+                    "title": "Downloaded files: internal vs. external",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange",
+                    "chartSettings": {
+                      "seriesLabelSettings": [
+                        {
+                          "seriesName": "External",
+                          "color": "redBright"
+                        },
+                        {
+                          "seriesName": "Internal",
+                          "color": "green"
+                        },
+                        {
+                          "seriesName": "Unknown (secure link)",
+                          "color": "gray"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "external-by-domain",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\ndownloads\n| where Scope == \"External\"\n| summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), Recipients = dcount(Downloader),\n    Deliveries = dcount(DeliveryShare), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Domain\n| order by MB desc",
+                    "size": 0,
+                    "title": "External downloads by recipient domain",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "MB",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    },
+                    "noDataMessage": "No external downloads in this time range."
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "external-by-sender",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let internal = dynamic([{InternalDomains}]);\nlet downloads = FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == \"USER\", ActorLabel, \"\")))\n| extend Domain = tostring(split(Downloader, \"@\")[1])\n| extend Scope = case(isempty(Domain), \"Unknown (secure link)\", Domain in (internal), \"Internal\", \"External\")\n| extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID);\nlet senders = FTAPIAudit\n| where EventType == \"SECUMAILS.DELIVERY_SENT\"\n| project DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID), Sender = User, SecurityLevel = tostring(Details.SECURITY_LEVEL);\ndownloads\n| where Scope == \"External\"\n| join kind=leftouter senders on DeliveryShare\n| summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), RecipientDomains = make_set(Domain, 10),\n    Levels = make_set(SecurityLevel), LastDownload = max(TimeGenerated) by Sender = coalesce(Sender, \"(sent before the feed's retention)\")\n| order by MB desc",
+                    "size": 0,
+                    "title": "Who sent what was downloaded externally",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "MB",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "palette": "redBright"
+                          }
+                        }
+                      ]
+                    },
+                    "noDataMessage": "No external downloads in this time range."
+                  }
+                },
+                {
+                  "type": 1,
+                  "name": "h-threat",
+                  "content": {
+                    "json": "## Threat protection\nMalware scans of uploaded content and files made accessible in SecuRooms."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "malware-results",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventDomain == \"MALWARE_SCAN\"\n| summarize Scans = count() by Result = coalesce(tostring(Details.RESULT), \"(not recorded)\"), Scanner = tostring(Details.SCANNER)\n| order by Scans desc",
+                    "size": 0,
+                    "title": "Malware scan results",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "timeContextFromParameter": "TimeRange",
+                    "noDataMessage": "No malware scans in this time range."
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "securooms-accessible",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUROOMS.FILE_MADE_ACCESSIBLE\"\n| summarize Files = count(), Datarooms = dcount(tostring(Details.DATAROOM_UUID)), Encrypted = countif(tostring(Details.ENCRYPTED) == \"true\")\n    by bin(TimeGenerated, {TimeRange:grain})",
+                    "size": 0,
+                    "title": "SecuRooms: files made accessible",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart",
+                    "timeContextFromParameter": "TimeRange"
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 1,
+                  "name": "h-health",
+                  "content": {
+                    "json": "## Feed health\nIndependent of the time range: the whole table, including duplicate copies the poller delivered."
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "feed-health",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "let raw = FTAPIAudit_CL | where isnotnull(Sequence);\nlet seqs = raw | summarize by Sequence | order by Sequence asc | extend Missing = Sequence - prev(Sequence) - 1;\nraw\n| summarize LastEventAt = max(coalesce(OccurredAt, TimeGenerated)), LastIngestAt = max(ingestion_time()),\n    Events = dcount(EventId), Rows = count(), HighestSequence = max(Sequence)\n| extend DuplicateRows = Rows - Events, MissingSequences = toscalar(seqs | where Missing > 0 | summarize sum(Missing)),\n    MinutesSinceLastIngest = datetime_diff('minute', now(), LastIngestAt)\n| project LastEventAt, LastIngestAt, MinutesSinceLastIngest, Events, HighestSequence, DuplicateRows, MissingSequences = coalesce(MissingSequences, 0)",
+                    "size": 0,
+                    "title": "SIEM export status",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table"
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "feed-gaps",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit_CL\n| where isnotnull(Sequence)\n| summarize by Sequence\n| order by Sequence asc\n| extend Previous = prev(Sequence)\n| where Sequence - Previous > 1\n| project MissingFrom = Previous + 1, MissingTo = Sequence - 1, Count = Sequence - Previous - 1",
+                    "size": 0,
+                    "title": "Sequence gaps (events the SIEM never received)",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "table",
+                    "noDataMessage": "No gaps: every sequence number arrived."
+                  },
+                  "customWidth": "50"
+                },
+                {
+                  "type": 3,
+                  "name": "feed-ingest",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "FTAPIAudit_CL\n| where ingestion_time() > ago(7d) and isnotnull(Sequence)\n| summarize Rows = count(), NewEvents = dcount(EventId) by bin(ingestion_time(), 1h)",
+                    "size": 0,
+                    "title": "Rows ingested per hour (spikes = replays)",
+                    "queryType": 0,
+                    "resourceType": "microsoft.operationalinsights/workspaces",
+                    "visualization": "timechart"
+                  },
+                  "customWidth": "50"
+                }
+              ],
+              "fromTemplateId": "sentinel-UserWorkbook"
+            },
+            "$fxv#2": {
+              "id": "e0fee652-e837-4fdb-958a-c58256b1c9e2",
+              "name": "FTAPI SecuTransfer - Successful login after repeated failures",
+              "description": "An account logged in successfully after at least 5 failed password attempts within the 15\nminutes before. The guess may have worked. Check whether the success came from one of the\nfailing IPs.\n",
+              "severity": "High",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "CredentialAccess",
+                "InitialAccess"
+              ],
+              "relevantTechniques": [
+                "T1110",
+                "T1078"
+              ],
+              "query": "let threshold = 5;\nlet window = 15m;\nlet fails = FTAPIAudit\n    | where EventType == \"AUTHENTICATION.USER_LOGIN_FAILED\"\n    | where tostring(Details.LOGIN_FAILURE_REASON) in (\"BAD_CREDENTIALS\", \"\")\n    | project FailAt = TimeGenerated, Account = tolower(User), FailIP = ActorIpAddress;\nFTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType == \"AUTHENTICATION.USER_LOGGED_IN\"\n| project SuccessAt = TimeGenerated, Account = tolower(User), ActorIpAddress\n| join kind=inner fails on Account\n| where FailAt between ((SuccessAt - window) .. SuccessAt)\n| summarize Failures = count(), FirstFail = min(FailAt), FailIPs = make_set(FailIP, 20) by Account, SuccessAt, ActorIpAddress\n| where Failures >= threshold\n| extend SuccessFromFailingIP = set_has_element(FailIPs, ActorIpAddress)\n| extend AccountName = tostring(split(Account, \"@\")[0]), AccountUPNSuffix = tostring(split(Account, \"@\")[1])\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Failures": "Failures",
+                "SuccessFromFailingIP": "SuccessFromFailingIP"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer login for {{Account}} after {{Failures}} failed attempts",
+                "alertDescriptionFormat": "{{Account}} logged in from {{ActorIpAddress}} after {{Failures}} failed password attempts within 15 minutes."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#3": {
+              "id": "b7d06408-18ee-4d68-9530-8852cb7c367c",
+              "name": "FTAPI SecuTransfer - Account locked",
+              "description": "SecuTransfer locked an account, temporarily or until a password reset. Usually the result of\nrepeated failed logins; LockReason says why.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "CredentialAccess"
+              ],
+              "relevantTechniques": [
+                "T1110"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType == \"ACCOUNT.ACCOUNT_LOCKED\"\n| extend Account = tolower(tostring(Details.AFFECTED_ACCOUNT)), LockReason = tostring(Details.LOCK_REASON),\n    LockMode = tostring(Details.LOCK_MODE), LockedUntil = tostring(Details.LOCKED_UNTIL)\n| extend AccountName = tostring(split(Account, \"@\")[0]), AccountUPNSuffix = tostring(split(Account, \"@\")[1])\n| project TimeGenerated, Account, AccountName, AccountUPNSuffix, LockReason, LockMode, LockedUntil, LockedBy = User, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "LockReason": "LockReason",
+                "LockMode": "LockMode"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer account {{Account}} locked",
+                "alertDescriptionFormat": "{{Account}} was locked ({{LockMode}}, reason {{LockReason}})."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#4": {
+              "id": "90ac444e-973b-4c68-bf1e-29649188090f",
+              "name": "FTAPI SecuTransfer - Second factor reset or password reset limit reached",
+              "description": "An account's second factor was reset, or the account hit the limit for password reset requests.\nBoth are ways to take over an account; confirm the owner asked for it.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "Persistence",
+                "CredentialAccess"
+              ],
+              "relevantTechniques": [
+                "T1098"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType in (\"ACCOUNT.TFA_RESET\", \"ACCOUNT.PASSWORD_RESET_LIMIT_REACHED\")\n| extend Account = tolower(coalesce(tostring(Details.AFFECTED_ACCOUNT), User))\n| extend AccountName = tostring(split(Account, \"@\")[0]), AccountUPNSuffix = tostring(split(Account, \"@\")[1])\n| project TimeGenerated, Event = EventName, Account, AccountName, AccountUPNSuffix, Actor = User, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer {{Event}} for {{Account}}",
+                "alertDescriptionFormat": "{{Event}} for {{Account}}, done by {{Actor}}."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#5": {
+              "id": "6a5afe6b-d9fc-43c0-b508-c2495dffb57d",
+              "name": "FTAPI SecuTransfer - Administrator impersonated a user",
+              "description": "An administrator started, or was refused, an impersonation session: acting as another user with\nthat user's access. Every start should match a support request; a denial means someone tried\nwithout the right.\n",
+              "severity": "High",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "PrivilegeEscalation",
+                "DefenseEvasion"
+              ],
+              "relevantTechniques": [
+                "T1134"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType in (\"AUTHORIZATION.IMPERSONATION_STARTED\", \"AUTHORIZATION.IMPERSONATION_DENIED\")\n| extend Admin = tolower(User), Target = tolower(tostring(Details.AFFECTED_ACCOUNT)),\n    Reason = coalesce(tostring(Details.IMPERSONATION_REASON), tostring(Details.DENIAL_REASON))\n| extend AccountName = tostring(split(Admin, \"@\")[0]), AccountUPNSuffix = tostring(split(Admin, \"@\")[1])\n| project TimeGenerated, Event = EventName, Admin, Target, Reason, AccountName, AccountUPNSuffix, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Target": "Target",
+                "Reason": "Reason"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer {{Event}}: {{Admin}} as {{Target}}",
+                "alertDescriptionFormat": "{{Admin}} {{Event}} for {{Target}}. Reason given: {{Reason}}."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#6": {
+              "id": "59df2984-c88a-4504-bb16-94de1ccab3e4",
+              "name": "FTAPI SecuTransfer - API client credentials changed",
+              "description": "OAuth client credentials for user provisioning were created, renewed or removed. New credentials\ngive lasting API access without a login; each change should match a planned integration.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "Persistence"
+              ],
+              "relevantTechniques": [
+                "T1098"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventDomain == \"PROVISIONING\" and EventName startswith \"CLIENT_CREDENTIALS_\"\n| extend Actor = tolower(User), ClientId = tostring(Details.CLIENT_ID)\n| extend AccountName = tostring(split(Actor, \"@\")[0]), AccountUPNSuffix = tostring(split(Actor, \"@\")[1])\n| project TimeGenerated, Event = EventName, ClientId, Actor, AccountName, AccountUPNSuffix, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "ClientId": "ClientId"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer {{Event}} by {{Actor}}",
+                "alertDescriptionFormat": "{{Actor}}: {{Event}} for client {{ClientId}}."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#7": {
+              "id": "2503a951-a971-4bf4-aced-bed171700a55",
+              "name": "FTAPI SecuTransfer - TLS certificate changed or licence update rejected",
+              "description": "A TLS certificate of the SecuTransfer server was added, replaced or deleted, or a licence update\nwas rejected for a wrong password or licence. Certificate changes should match planned renewals.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "DefenseEvasion"
+              ],
+              "relevantTechniques": [
+                "T1553"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType in (\"ADMINISTRATION.TLS_CERTIFICATE_ADDED\", \"ADMINISTRATION.TLS_CERTIFICATE_REPLACED\",\n    \"ADMINISTRATION.TLS_CERTIFICATE_DELETED\", \"ADMINISTRATION.LICENSE_UPDATE_DENIED\")\n| extend Actor = tolower(User),\n    Subject = coalesce(tostring(Details.CERTIFICATE_ALIAS), tostring(Details.LICENSE_DENIAL_REASON)),\n    Fingerprint = tostring(Details.CERTIFICATE_SHA256_FINGERPRINT), ValidUntil = tostring(Details.CERTIFICATE_VALID_UNTIL)\n| extend AccountName = tostring(split(Actor, \"@\")[0]), AccountUPNSuffix = tostring(split(Actor, \"@\")[1])\n| project TimeGenerated, Event = EventName, Subject, Fingerprint, ValidUntil, Actor, AccountName, AccountUPNSuffix, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Subject": "Subject"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer {{Event}}: {{Subject}}",
+                "alertDescriptionFormat": "{{Actor}}: {{Event}} ({{Subject}})."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#8": {
+              "id": "bd1e99ba-faf4-490e-a68e-d96a41a9d6f1",
+              "name": "FTAPI SecuTransfer - SIEM feed token rejected",
+              "description": "SecuTransfer refused a call to the SIEM feed for a missing, wrong or revoked token. Either this\nconnector's token was rotated and must be updated, or someone is probing the feed.\n",
+              "severity": "Medium",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "CredentialAccess",
+                "DefenseEvasion"
+              ],
+              "relevantTechniques": [
+                "T1110",
+                "T1562"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventType == \"AUDIT.SIEM_ACCESS_DENIED\"\n| summarize Attempts = count(), Reasons = make_set(coalesce(tostring(Details.DENIAL_REASON), tostring(Details.REASON)), 10),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Attempts": "Attempts"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "SecuTransfer SIEM feed token rejected for {{ActorIpAddress}}",
+                "alertDescriptionFormat": "{{Attempts}} SIEM feed call(s) from {{ActorIpAddress}} were refused."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "$fxv#9": {
+              "id": "f545594d-f5c8-4809-93b5-ef69f612dac8",
+              "name": "FTAPI SecuTransfer - Malware found in uploaded content",
+              "description": "The malware scanner reported a virus in content uploaded to SecuTransfer. The file is held back\nfrom recipients; find the uploader and check the device the file came from.\n",
+              "severity": "High",
+              "requiredDataConnectors": [
+                {
+                  "connectorId": "FtapiSecuTransferConnector",
+                  "dataTypes": [
+                    "FTAPIAudit_CL"
+                  ]
+                }
+              ],
+              "queryFrequency": "1h",
+              "queryPeriod": "2h",
+              "triggerOperator": "gt",
+              "triggerThreshold": 0,
+              "tactics": [
+                "LateralMovement"
+              ],
+              "relevantTechniques": [
+                "T1080"
+              ],
+              "query": "FTAPIAudit\n| where IngestedAt > ago(1h)\n| where EventDomain == \"MALWARE_SCAN\" and tostring(Details.RESULT) == \"VIRUS_FOUND\"\n| extend Uploader = tolower(User), Verdict = tostring(Details.VERDICT), Scanner = tostring(Details.SCANNER), FileUuid = tostring(Details.FILE_UUID)\n| extend AccountName = tostring(split(Uploader, \"@\")[0]), AccountUPNSuffix = tostring(split(Uploader, \"@\")[1])\n| project TimeGenerated, Verdict, Scanner, FileUuid, Uploader, AccountName, AccountUPNSuffix, ActorIpAddress\n",
+              "entityMappings": [
+                {
+                  "entityType": "Account",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Name",
+                      "columnName": "AccountName"
+                    },
+                    {
+                      "identifier": "UPNSuffix",
+                      "columnName": "AccountUPNSuffix"
+                    }
+                  ]
+                },
+                {
+                  "entityType": "IP",
+                  "fieldMappings": [
+                    {
+                      "identifier": "Address",
+                      "columnName": "ActorIpAddress"
+                    }
+                  ]
+                }
+              ],
+              "customDetails": {
+                "Verdict": "Verdict",
+                "Scanner": "Scanner",
+                "FileUuid": "FileUuid"
+              },
+              "alertDetailsOverride": {
+                "alertDisplayNameFormat": "Malware found in SecuTransfer upload: {{Verdict}}",
+                "alertDescriptionFormat": "{{Scanner}} found {{Verdict}} in file {{FileUuid}}."
+              },
+              "eventGroupingSettings": {
+                "aggregationKind": "AlertPerResult"
+              },
+              "version": "1.0.0",
+              "kind": "Scheduled"
+            },
+            "solutionId": "ftapi.azure-sentinel-solution-secutransfer",
+            "solutionName": "FTAPI SecuTransfer",
+            "solutionVersion": "1.1.0",
+            "workbookContentId": "FtapiSecuTransferWorkbook",
+            "workbookVersion": "1.1.0",
+            "source": {
+              "kind": "Solution",
+              "name": "[variables('solutionName')]",
+              "sourceId": "[variables('solutionId')]"
+            },
+            "author": {
+              "name": "FTAPI Software GmbH"
+            },
+            "support": {
+              "name": "FTAPI Software GmbH",
+              "tier": "Partner",
+              "link": "https://www.ftapi.com"
+            },
+            "connectorDependency": {
+              "kind": "DataConnector",
+              "contentId": "[parameters('connectorDefinitionName')]"
+            },
+            "rules": [
+              "[variables('$fxv#0')]",
+              "[variables('$fxv#1')]",
+              "[variables('$fxv#2')]",
+              "[variables('$fxv#3')]",
+              "[variables('$fxv#4')]",
+              "[variables('$fxv#5')]",
+              "[variables('$fxv#6')]",
+              "[variables('$fxv#7')]",
+              "[variables('$fxv#8')]",
+              "[variables('$fxv#9')]",
+              "[variables('$fxv#10')]"
+            ],
+            "triggerOperators": {
+              "gt": "GreaterThan",
+              "lt": "LessThan",
+              "eq": "Equal",
+              "ne": "NotEqual"
+            }
+          },
+          "resources": {
+            "workspace": {
+              "existing": true,
+              "type": "Microsoft.OperationalInsights/workspaces",
+              "apiVersion": "2023-09-01",
+              "name": "[parameters('workspaceName')]"
+            },
+            "contentPackage": {
+              "type": "Microsoft.SecurityInsights/contentPackages",
+              "apiVersion": "2023-04-01-preview",
+              "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+              "name": "[variables('solutionId')]",
+              "properties": {
+                "version": "[variables('solutionVersion')]",
+                "kind": "Solution",
+                "contentSchemaVersion": "3.0.0",
+                "displayName": "[variables('solutionName')]",
+                "publisherDisplayName": "FTAPI Software GmbH",
+                "contentKind": "Solution",
+                "contentProductId": "[__bicep.productId(variables('solutionId'), 'Solution', 'sl', variables('solutionId'), variables('solutionVersion'))]",
+                "id": "[__bicep.productId(variables('solutionId'), 'Solution', 'sl', variables('solutionId'), variables('solutionVersion'))]",
+                "contentId": "[variables('solutionId')]",
+                "parentId": "[variables('solutionId')]",
+                "source": "[variables('source')]",
+                "author": "[variables('author')]",
+                "support": "[variables('support')]",
+                "dependencies": {
+                  "operator": "AND",
+                  "criteria": "[concat(map(variables('rules'), lambda('r', createObject('kind', 'AnalyticsRule', 'contentId', lambdaVariables('r').id, 'version', lambdaVariables('r').version))), createArray(createObject('kind', 'Workbook', 'contentId', variables('workbookContentId'), 'version', variables('workbookVersion'))))]"
+                },
+                "firstPublishDate": "2026-12-03",
+                "providers": [
+                  "FTAPI"
+                ],
+                "categories": {
+                  "domains": [
+                    "Security - Information Protection",
+                    "Compliance"
+                  ]
+                }
+              }
+            },
+            "ruleTemplates": {
+              "copy": {
+                "name": "ruleTemplates",
+                "count": "[length(variables('rules'))]"
+              },
+              "type": "Microsoft.SecurityInsights/contentTemplates",
+              "apiVersion": "2023-04-01-preview",
+              "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+              "name": "[format('{0}-ar-{1}', parameters('workspaceName'), uniqueString(variables('rules')[copyIndex()].id))]",
+              "properties": {
+                "description": "[format('{0} Analytics Rule with template version {1}', variables('rules')[copyIndex()].name, variables('rules')[copyIndex()].version)]",
+                "packageKind": "Solution",
+                "packageVersion": "[variables('solutionVersion')]",
+                "packageName": "[variables('solutionName')]",
+                "packageId": "[variables('solutionId')]",
+                "contentSchemaVersion": "3.0.0",
+                "contentId": "[variables('rules')[copyIndex()].id]",
+                "contentKind": "AnalyticsRule",
+                "displayName": "[variables('rules')[copyIndex()].name]",
+                "contentProductId": "[__bicep.productId(variables('solutionId'), 'AnalyticsRule', 'ar', variables('rules')[copyIndex()].id, variables('rules')[copyIndex()].version)]",
+                "id": "[__bicep.productId(variables('solutionId'), 'AnalyticsRule', 'ar', variables('rules')[copyIndex()].id, variables('rules')[copyIndex()].version)]",
+                "version": "[variables('rules')[copyIndex()].version]",
+                "source": "[variables('source')]",
+                "author": "[variables('author')]",
+                "support": "[variables('support')]",
+                "mainTemplate": {
+                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                  "contentVersion": "[variables('rules')[copyIndex()].version]",
+                  "parameters": {},
+                  "variables": {},
+                  "resources": [
+                    {
+                      "type": "Microsoft.SecurityInsights/AlertRuleTemplates",
+                      "name": "[variables('rules')[copyIndex()].id]",
+                      "apiVersion": "2023-02-01-preview",
+                      "kind": "Scheduled",
+                      "location": "[parameters('location')]",
+                      "properties": {
+                        "displayName": "[variables('rules')[copyIndex()].name]",
+                        "description": "[variables('rules')[copyIndex()].description]",
+                        "severity": "[variables('rules')[copyIndex()].severity]",
+                        "enabled": false,
+                        "status": "Available",
+                        "query": "[variables('rules')[copyIndex()].query]",
+                        "queryFrequency": "[__bicep.isoDuration(variables('rules')[copyIndex()].queryFrequency)]",
+                        "queryPeriod": "[__bicep.isoDuration(variables('rules')[copyIndex()].queryPeriod)]",
+                        "triggerOperator": "[variables('triggerOperators')[variables('rules')[copyIndex()].triggerOperator]]",
+                        "triggerThreshold": "[variables('rules')[copyIndex()].triggerThreshold]",
+                        "suppressionDuration": "PT1H",
+                        "suppressionEnabled": false,
+                        "requiredDataConnectors": [
+                          {
+                            "connectorId": "[parameters('connectorDefinitionName')]",
+                            "dataTypes": [
+                              "FTAPIAudit_CL"
+                            ]
+                          }
+                        ],
+                        "tactics": "[variables('rules')[copyIndex()].tactics]",
+                        "techniques": "[variables('rules')[copyIndex()].relevantTechniques]",
+                        "entityMappings": "[variables('rules')[copyIndex()].entityMappings]",
+                        "customDetails": "[tryGet(variables('rules')[copyIndex()], 'customDetails')]",
+                        "alertDetailsOverride": "[variables('rules')[copyIndex()].alertDetailsOverride]",
+                        "eventGroupingSettings": "[variables('rules')[copyIndex()].eventGroupingSettings]"
+                      }
+                    },
+                    {
+                      "type": "Microsoft.OperationalInsights/workspaces/providers/metadata",
+                      "apiVersion": "2022-01-01-preview",
+                      "name": "[format('{0}/Microsoft.SecurityInsights/AnalyticsRule-{1}', parameters('workspaceName'), variables('rules')[copyIndex()].id)]",
+                      "properties": {
+                        "description": "[format('{0} Analytics Rule', variables('solutionName'))]",
+                        "parentId": "[resourceId('Microsoft.SecurityInsights/AlertRuleTemplates', variables('rules')[copyIndex()].id)]",
+                        "contentId": "[variables('rules')[copyIndex()].id]",
+                        "kind": "AnalyticsRule",
+                        "version": "[variables('rules')[copyIndex()].version]",
+                        "source": "[variables('source')]",
+                        "author": "[variables('author')]",
+                        "support": "[variables('support')]"
+                      }
+                    }
+                  ]
+                }
+              },
+              "dependsOn": [
+                "contentPackage"
+              ]
+            },
+            "workbookTemplate": {
+              "type": "Microsoft.SecurityInsights/contentTemplates",
+              "apiVersion": "2023-04-01-preview",
+              "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+              "name": "[format('{0}-wb-{1}', parameters('workspaceName'), uniqueString(variables('workbookContentId')))]",
+              "properties": {
+                "description": "[format('{0} Workbook with template version {1}', variables('solutionName'), variables('workbookVersion'))]",
+                "packageKind": "Solution",
+                "packageVersion": "[variables('solutionVersion')]",
+                "packageName": "[variables('solutionName')]",
+                "packageId": "[variables('solutionId')]",
+                "contentSchemaVersion": "3.0.0",
+                "contentId": "[variables('workbookContentId')]",
+                "contentKind": "Workbook",
+                "displayName": "FTAPI SecuTransfer Governance",
+                "contentProductId": "[__bicep.productId(variables('solutionId'), 'Workbook', 'wb', variables('workbookContentId'), variables('workbookVersion'))]",
+                "id": "[__bicep.productId(variables('solutionId'), 'Workbook', 'wb', variables('workbookContentId'), variables('workbookVersion'))]",
+                "version": "[variables('workbookVersion')]",
+                "source": "[variables('source')]",
+                "author": "[variables('author')]",
+                "support": "[variables('support')]",
+                "mainTemplate": {
+                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                  "contentVersion": "[variables('workbookVersion')]",
+                  "parameters": {},
+                  "variables": {},
+                  "resources": [
+                    {
+                      "type": "Microsoft.Insights/workbooks",
+                      "name": "[variables('workbookContentId')]",
+                      "location": "[parameters('location')]",
+                      "kind": "shared",
+                      "apiVersion": "2021-08-01",
+                      "metadata": {
+                        "description": "Security overview of SecuTransfer: severity-ranked events, authentication, admin changes, access denied and impersonation, external downloads, malware scans and feed health."
+                      },
+                      "properties": {
+                        "displayName": "FTAPI SecuTransfer Governance",
+                        "serializedData": "[string(union(variables('$fxv#11'), createObject('fallbackResourceIds', createArray(resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))))))]",
+                        "version": "1.0",
+                        "sourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]",
+                        "category": "sentinel"
+                      }
+                    },
+                    {
+                      "type": "Microsoft.OperationalInsights/workspaces/providers/metadata",
+                      "apiVersion": "2022-01-01-preview",
+                      "name": "[format('{0}/Microsoft.SecurityInsights/Workbook-{1}', parameters('workspaceName'), variables('workbookContentId'))]",
+                      "properties": {
+                        "description": "Security overview of SecuTransfer audit events.",
+                        "parentId": "[resourceId('Microsoft.Insights/workbooks', variables('workbookContentId'))]",
+                        "contentId": "[variables('workbookContentId')]",
+                        "kind": "Workbook",
+                        "version": "[variables('workbookVersion')]",
+                        "source": "[variables('source')]",
+                        "author": "[variables('author')]",
+                        "support": "[variables('support')]",
+                        "dependencies": {
+                          "operator": "AND",
+                          "criteria": [
+                            {
+                              "contentId": "FTAPIAudit_CL",
+                              "kind": "DataType"
+                            },
+                            "[variables('connectorDependency')]"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "dependsOn": [
+                "contentPackage"
+              ]
+            }
+          },
+          "outputs": {
+            "ruleTemplateCount": {
+              "type": "int",
+              "value": "[length(variables('rules'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspaceName'), parameters('functionName'))]",
+        "[extensionResourceId(resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName')), 'Microsoft.SecurityInsights/dataConnectorDefinitions', parameters('connectorDefinitionName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "pollerName": {
+      "type": "string",
+      "value": "[parameters('connectorName')]"
+    },
+    "dataCollectionRuleImmutableId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dataCollectionRuleName')), '2023-03-11').immutableId]"
+    }
+  }
+}

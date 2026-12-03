@@ -1,0 +1,43 @@
+id: b7d06408-18ee-4d68-9530-8852cb7c367c
+name: FTAPI SecuTransfer - Account locked
+description: |
+  SecuTransfer locked an account, temporarily or until a password reset. Usually the result of
+  repeated failed logins; LockReason says why.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+relevantTechniques:
+  - T1110
+query: |
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType == "ACCOUNT.ACCOUNT_LOCKED"
+  | extend Account = tolower(tostring(Details.AFFECTED_ACCOUNT)), LockReason = tostring(Details.LOCK_REASON),
+      LockMode = tostring(Details.LOCK_MODE), LockedUntil = tostring(Details.LOCKED_UNTIL)
+  | extend AccountName = tostring(split(Account, "@")[0]), AccountUPNSuffix = tostring(split(Account, "@")[1])
+  | project TimeGenerated, Account, AccountName, AccountUPNSuffix, LockReason, LockMode, LockedUntil, LockedBy = User, ActorIpAddress
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+customDetails:
+  LockReason: LockReason
+  LockMode: LockMode
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer account {{Account}} locked"
+  alertDescriptionFormat: "{{Account}} was locked ({{LockMode}}, reason {{LockReason}})."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

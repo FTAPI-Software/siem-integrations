@@ -1,0 +1,47 @@
+id: 2ef1327b-0480-4db9-b7db-14474ca02db8
+name: FTAPI SecuTransfer - Many failed logins for one account
+description: |
+  One SecuTransfer account failed to log in at least 10 times within an hour, from one or more
+  source IPs: a targeted guessing attack on that account.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+relevantTechniques:
+  - T1110
+query: |
+  let threshold = 10;
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType in ("AUTHENTICATION.USER_LOGIN_FAILED", "AUTHENTICATION.TFA_FAILED")
+  | extend Reason = coalesce(tostring(Details.LOGIN_FAILURE_REASON), tostring(Details.TFA_FAILURE_REASON))
+  | where Reason !in ("TFA_REQUIRED", "LICENSE_INVALID")
+  | where isnotempty(User) and User != "unauthenticated"
+  | summarize Failures = count(), SourceIPs = dcount(ActorIpAddress), IpAddresses = make_set(ActorIpAddress, 20),
+      Reasons = make_set(Reason, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Account = tolower(User)
+  | where Failures >= threshold
+  | extend AccountName = tostring(split(Account, "@")[0]), AccountUPNSuffix = tostring(split(Account, "@")[1])
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: UPNSuffix
+        columnName: AccountUPNSuffix
+customDetails:
+  Failures: Failures
+  SourceIPs: SourceIPs
+alertDetailsOverride:
+  alertDisplayNameFormat: "{{Failures}} failed SecuTransfer logins for {{Account}}"
+  alertDescriptionFormat: "{{Account}} had {{Failures}} failed logins from {{SourceIPs}} source IP(s) within an hour."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

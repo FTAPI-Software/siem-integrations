@@ -1,0 +1,63 @@
+id: 42cda867-c0a4-4d4b-99a3-8b77f8e1c513
+name: FTAPI SecuTransfer - Large download volume to one external domain
+description: |
+  Recipients of one external email domain downloaded at least 50 files or 500 MB of SecuMail
+  attachments within an hour. Internal domains come from the FtapiInternalDomains watchlist
+  (exact domains, no subdomain matching). While it is empty, every domain that sent a SecuMail or
+  changed the configuration in the last 14 days counts as internal.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Exfiltration
+relevantTechniques:
+  - T1567
+query: |
+  let fileThreshold = 50;
+  let mbThreshold = 500;
+  let listed = _GetWatchlist("FtapiInternalDomains")
+      | project Domain = tolower(trim_start("@", trim(@"\s+", tostring(SearchKey))));
+  let guessed = FTAPIAudit
+      | where ActorKind == "USER" and (EventType == "SECUMAILS.DELIVERY_SENT" or EventDomain == "ADMINISTRATION")
+      | summarize by Domain = tolower(tostring(split(ActorLabel, "@")[1]));
+  let internal = union listed, (guessed | where toscalar(listed | count) == 0)
+      | where isnotempty(Domain);
+  let senders = FTAPIAudit
+      | where EventType == "SECUMAILS.DELIVERY_SENT"
+      | project DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID), Sender = tolower(User);
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType == "SECUMAILS.FILE_DOWNLOADED"
+      or (EventType == "SECUMAILS.DOWNLOAD_FINISHED" and tostring(Details.DOWNLOAD_TYPE) == "ZIP")
+  | extend Files = iff(EventName == "FILE_DOWNLOADED", pack_array(bag_pack("FILE_SIZE", Details.FILE_SIZE)), Details.ATTACHMENTS)
+  | mv-expand File = Files
+  | extend Downloader = tolower(coalesce(tostring(Details.RECIPIENT), iff(ActorKind == "USER", ActorLabel, "")))
+  | extend Domain = tostring(split(Downloader, "@")[1])
+  | where isnotempty(Domain) and Domain !in (internal)
+  | extend Bytes = tolong(File.FILE_SIZE), DeliveryShare = tostring(Details.DELIVERY_SHARE_UUID)
+  | join kind=leftouter senders on DeliveryShare
+  | summarize Files = count(), MB = round(sum(Bytes) / 1048576.0, 2), Recipients = dcount(Downloader),
+      Senders = make_set(Sender, 10), IpAddresses = make_set(ActorIpAddress, 20), LastDownload = max(TimeGenerated) by Domain
+  | where Files >= fileThreshold or MB >= mbThreshold
+entityMappings:
+  - entityType: DNS
+    fieldMappings:
+      - identifier: DomainName
+        columnName: Domain
+customDetails:
+  Files: Files
+  MB: MB
+  Recipients: Recipients
+alertDetailsOverride:
+  alertDisplayNameFormat: "{{MB}} MB downloaded from SecuTransfer by {{Domain}}"
+  alertDescriptionFormat: "{{Recipients}} recipient(s) at {{Domain}} downloaded {{Files}} files ({{MB}} MB) within an hour."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.1.0
+kind: Scheduled

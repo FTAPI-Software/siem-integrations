@@ -1,0 +1,19 @@
+source
+| extend TimeGenerated = todatetime(occurredAt)
+| extend OccurredAt = todatetime(occurredAt)
+| extend RecordedAt = todatetime(recordedAt)
+| extend EventId = tostring(id)
+| extend Sequence = tolong(sequence)
+| extend EventDomain = tostring(['type']['domain'])
+| extend EventName = tostring(['type']['name'])
+| extend EventType = tostring(['type']['qualifiedName'])
+| extend ActorKind = tostring(actor['kind'])
+| extend ActorId = tostring(actor['id'])
+| extend ActorLabel = tostring(actor['label'])
+| extend ActorIpAddress = tostring(actor['ipAddress'])
+| extend ActorUserAgent = tostring(actor['userAgent'])
+| extend ActorClient = tostring(actor['client'])
+| extend ActorImpersonatorId = tostring(actor['impersonatorId'])
+| extend Details = details
+| extend Source = tostring(['source'])
+| project TimeGenerated, OccurredAt, RecordedAt, EventId, Sequence, EventDomain, EventName, EventType, ActorKind, ActorId, ActorLabel, ActorIpAddress, ActorUserAgent, ActorClient, ActorImpersonatorId, Details, Source

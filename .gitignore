@@ -1,0 +1,6 @@
+# Real feed responses contain personal data (emails, IPs). Never commit them.
+*.response.json
+samples/private/
+.env
+*.local.json
+mise.local.toml

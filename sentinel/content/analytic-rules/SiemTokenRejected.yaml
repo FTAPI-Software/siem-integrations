@@ -1,0 +1,40 @@
+id: bd1e99ba-faf4-490e-a68e-d96a41a9d6f1
+name: FTAPI SecuTransfer - SIEM feed token rejected
+description: |
+  SecuTransfer refused a call to the SIEM feed for a missing, wrong or revoked token. Either this
+  connector's token was rotated and must be updated, or someone is probing the feed.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: FtapiSecuTransferConnector
+    dataTypes:
+      - FTAPIAudit_CL
+queryFrequency: 1h
+queryPeriod: 2h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+  - DefenseEvasion
+relevantTechniques:
+  - T1110
+  - T1562
+query: |
+  FTAPIAudit
+  | where IngestedAt > ago(1h)
+  | where EventType == "AUDIT.SIEM_ACCESS_DENIED"
+  | summarize Attempts = count(), Reasons = make_set(coalesce(tostring(Details.DENIAL_REASON), tostring(Details.REASON)), 10),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ActorIpAddress
+entityMappings:
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ActorIpAddress
+customDetails:
+  Attempts: Attempts
+alertDetailsOverride:
+  alertDisplayNameFormat: "SecuTransfer SIEM feed token rejected for {{ActorIpAddress}}"
+  alertDescriptionFormat: "{{Attempts}} SIEM feed call(s) from {{ActorIpAddress}} were refused."
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+version: 1.0.0
+kind: Scheduled

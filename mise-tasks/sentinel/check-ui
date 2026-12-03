@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="createUiDefinition outputs must be template parameters and cover every parameter without a default"
+#MISE depends=["sentinel:build"]
+set -euo pipefail
+
+jq -e -n --slurpfile t sentinel/azuredeploy.json --slurpfile u sentinel/createUiDefinition.json '
+  ($t[0].parameters) as $p
+  | ($u[0].parameters.outputs | keys) as $o
+  | [$o[] | select($p[.] == null)] as $unknown
+  | [$p | to_entries[] | select(.value.defaultValue == null) | .key | select(. as $k | $o | index($k) | not)] as $missing
+  | if ($unknown | length) > 0 then error("form outputs that are not template parameters: \($unknown)")
+    elif ($missing | length) > 0 then error("template parameters without default missing from the form: \($missing)")
+    else true end' >/dev/null

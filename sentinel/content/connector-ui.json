@@ -1,0 +1,54 @@
+{
+  "availability": {
+    "isPreview": true,
+    "status": 1
+  },
+  "connectivityCriteria": [
+    {
+      "type": "HasDataConnectors",
+      "value": null
+    }
+  ],
+  "dataTypes": [
+    {
+      "lastDataReceivedQuery": "FTAPIAudit_CL | summarize Time = max(TimeGenerated) | where isnotempty(Time)",
+      "name": "FTAPIAudit_CL"
+    }
+  ],
+  "descriptionMarkdown": "Pulls audit events (logins, admin changes, access denials, SecuMail and SecuRoom activity) from the SecuTransfer SIEM feed `/siem/v1/audit-events` into the `FTAPIAudit_CL` table. Query them through the `FTAPIAudit` function, which removes duplicate deliveries.",
+  "graphQueries": [
+    {
+      "baseQuery": "FTAPIAudit_CL",
+      "legend": "FTAPIAudit_CL",
+      "metricName": "Total events received"
+    }
+  ],
+  "instructionSteps": [
+    {
+      "title": "Connect SecuTransfer",
+      "description": "This connector is deployed with its ARM template, which already carries the SecuTransfer URL and the SIEM feed token. To change either, redeploy the template with the new values. The token is generated in the SecuTransfer administration (SIEM / log settings, system administrator) and shown only once."
+    }
+  ],
+  "isConnectivityCriteriasMatchSome": false,
+  "permissions": {
+    "customs": null,
+    "licenses": null,
+    "resourceProvider": [
+      {
+        "permissionsDisplayText": "Read and write permissions on the workspace are required.",
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "providerDisplayName": "Workspace",
+        "requiredPermissions": {
+          "action": false,
+          "delete": true,
+          "read": true,
+          "write": true
+        },
+        "scope": "Workspace"
+      }
+    ],
+    "tenant": null
+  },
+  "publisher": "FTAPI Software GmbH",
+  "title": "FTAPI SecuTransfer Audit Events"
+}
