@@ -16,9 +16,9 @@ param connectorDefinitionName string = 'FtapiSecuTransferConnector'
 // Content Hub keys installed content by these ids. Keep them stable; bump the versions instead.
 var solutionId = 'ftapi.azure-sentinel-solution-secutransfer'
 var solutionName = 'FTAPI SecuTransfer'
-var solutionVersion = '1.1.0'
+var solutionVersion = '1.0.0'
 var workbookContentId = 'FtapiSecuTransferWorkbook'
-var workbookVersion = '1.1.0'
+var workbookVersion = '1.0.0'
 
 var source = {
   kind: 'Solution'
