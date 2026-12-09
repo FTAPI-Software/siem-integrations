@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "18088853471309835940"
+      "templateHash": "16967549237912129819"
     },
     "description": "FTAPI SecuTransfer audit events into Microsoft Sentinel: custom table, DCE, DCR, CCF RestApiPoller, FTAPIAudit function, analytics rule and workbook templates."
   },
@@ -416,7 +416,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "12300464666522941713"
+              "templateHash": "631219125525168650"
             },
             "description": "Sentinel solution package: analytics rule templates and the workbook template. Customers enable rules and save the workbook from their templates, so a redeploy never overwrites their copies."
           },
@@ -642,7 +642,7 @@
               "eventGroupingSettings": {
                 "aggregationKind": "AlertPerResult"
               },
-              "version": "1.1.0",
+              "version": "1.0.0",
               "kind": "Scheduled"
             },
             "$fxv#11": {
@@ -1137,7 +1137,7 @@
                   "name": "downloads-timechart",
                   "content": {
                     "version": "KqlItem/1.0",
-                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| summarize MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| summarize MB = round(sum(tolong(File.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
                     "size": 0,
                     "title": "Downloaded volume over time (MB)",
                     "queryType": 0,
@@ -1152,7 +1152,7 @@
                   "name": "downloads-by-actor",
                   "content": {
                     "version": "KqlItem/1.0",
-                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
+                    "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(File.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_SHARE_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
                     "size": 0,
                     "title": "Downloads by actor",
                     "queryType": 0,
@@ -1856,9 +1856,9 @@
             },
             "solutionId": "ftapi.azure-sentinel-solution-secutransfer",
             "solutionName": "FTAPI SecuTransfer",
-            "solutionVersion": "1.1.0",
+            "solutionVersion": "1.0.0",
             "workbookContentId": "FtapiSecuTransferWorkbook",
-            "workbookVersion": "1.1.0",
+            "workbookVersion": "1.0.0",
             "source": {
               "kind": "Solution",
               "name": "[variables('solutionName')]",

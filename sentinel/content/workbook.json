@@ -490,7 +490,7 @@
       "name": "downloads-timechart",
       "content": {
         "version": "KqlItem/1.0",
-        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| summarize MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| summarize MB = round(sum(tolong(File.FILE_SIZE)) / 1048576.0, 2) by bin(TimeGenerated, {TimeRange:grain})",
         "size": 0,
         "title": "Downloaded volume over time (MB)",
         "queryType": 0,
@@ -505,7 +505,7 @@
       "name": "downloads-by-actor",
       "content": {
         "version": "KqlItem/1.0",
-        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(Details.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
+        "query": "FTAPIAudit\n| where TimeGenerated {TimeRange}\n| where EventType == \"SECUMAILS.FILE_DOWNLOADED\"\n    or (EventType == \"SECUMAILS.DOWNLOAD_FINISHED\" and tostring(Details.DOWNLOAD_TYPE) == \"ZIP\")\n| extend Files = iff(EventName == \"FILE_DOWNLOADED\", pack_array(bag_pack(\"FILE_SIZE\", Details.FILE_SIZE)), Details.ATTACHMENTS)\n| mv-expand File = Files\n| extend Actor = iff(ActorKind == \"USER\", User, strcat(ActorKind, \" (secure link)\"))\n| summarize Files = count(), MB = round(sum(tolong(File.FILE_SIZE)) / 1048576.0, 2),\n    Deliveries = dcount(tostring(Details.DELIVERY_SHARE_UUID)), SourceIPs = dcount(ActorIpAddress), LastDownload = max(TimeGenerated) by Actor\n| order by MB desc",
         "size": 0,
         "title": "Downloads by actor",
         "queryType": 0,
